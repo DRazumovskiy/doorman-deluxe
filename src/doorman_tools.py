@@ -34,6 +34,7 @@ def _creds():
         "front_camera": c.get("FRONT_CAMERA") or "front_doorbell",
         "ha_camera": c.get("DOORMAN_HA_CAMERA") or "camera.front_doorbell",
         "notify_service": c.get("DOORMAN_NOTIFY_SERVICE") or "notify.all_devices",
+        "ha_snapshot_dir": (c.get("DOORMAN_HA_SNAPSHOT_DIR") or "/config/www/doorbell").strip(),
         "gate_cover": (c.get("DOORMAN_GATE_COVER") or "").strip(),
         "gate_state_sensor": (c.get("DOORMAN_GATE_STATE_SENSOR") or "").strip(),
         "gate_closed_state": (c.get("DOORMAN_GATE_CLOSED_STATE") or "Closed").strip(),
@@ -208,25 +209,46 @@ def _prune_snapshots():
 
 
 # ---------------------------------------------------------------- HA-native snapshot for notifications
-async def _ha_snapshot_url(cfg):
-    """Capture a frame of the doorbell via HA camera.snapshot and return its /local URL.
+def _ha_snapshot_target(cfg, fname):
+    """Return (path inside HA, notification URL) for a snapshot file.
 
-    HA writes the jpg to /config/www/doorbell/ (served at /local/doorbell/) and we
-    return that URL for the notification image. No container HTTP server, no SSH,
-    no advertise-host config: HA captures + serves it regardless of where Doorman runs.
-    Returns the URL like http://<ha>/local/doorbell/<file>.jpg or None on failure.
+    /media/... -> /media/local/... : media_source, requires auth (the companion app
+                                     sends it); NOT publicly downloadable. Preferred.
+    /config/www/... -> /local/...  : public, no login - anyone who guesses the
+                                     timestamped name can fetch it (legacy default).
+    The directory must be in HA's allowlist_external_dirs (/media is by default).
+    """
+    d = (cfg.get("ha_snapshot_dir") or "/config/www/doorbell").rstrip("/")
+    ha_path = d + "/" + fname
+    if d == "/media" or d.startswith("/media/"):
+        url = "/media/local" + ha_path[len("/media"):]
+    elif d.startswith("/config/www/"):
+        url = "/local" + ha_path[len("/config/www"):]
+    else:
+        url = None
+    return ha_path, url
+
+
+async def _ha_snapshot_url(cfg):
+    """Capture a frame of the doorbell via HA camera.snapshot; return its notification URL.
+
+    The URL is relative: the HA companion app resolves it against its own server
+    address (works outside the LAN; an internal HASS_URL would not).
     """
     fname = "front_door_%s.jpg" % time.strftime("%Y%m%d_%H%M%S")
-    ha_path = "/config/www/doorbell/" + fname
+    ha_path, url = _ha_snapshot_target(cfg, fname)
+    if url is None:
+        log.warning("snapshot dir %s is neither /media nor /config/www; no image", ha_path)
+        return None
     status, body = await _ha_request(
-        cfg, "POST", "/api/services/camera/snapshot", {"entity_id": cfg.get("ha_camera", "camera.front_doorbell"), "filename": ha_path}
+        cfg,
+        "POST",
+        "/api/services/camera/snapshot",
+        {"entity_id": cfg.get("ha_camera", "camera.front_doorbell"), "filename": ha_path},
     )
     if status not in (200, 201):
         log.warning("camera.snapshot failed: status %s body %s", status, body[:200])
         return None
-    # Relative URL: the HA companion app resolves it against its own server
-    # address (works outside the LAN; an internal HASS_URL would not).
-    url = f"/local/doorbell/{fname}"
     log.info("HA snapshot saved to %s -> %s", ha_path, url)
     return url
 

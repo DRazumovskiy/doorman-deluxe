@@ -96,3 +96,11 @@ def test_dispatcher_open_gate(monkeypatch):
 
     out = asyncio.run(dt.run_tool_call(Call(), _cfg()))
     assert json.loads(out["result"]) == {"ok": True, "value": "opened r"}
+
+
+def test_snapshot_target_media_is_authenticated_path():
+    p, u = dt._ha_snapshot_target({"ha_snapshot_dir": "/media/doorkeeper"}, "a.jpg")
+    assert p == "/media/doorkeeper/a.jpg" and u == "/media/local/doorkeeper/a.jpg"
+    p, u = dt._ha_snapshot_target({"ha_snapshot_dir": "/config/www/doorbell/"}, "a.jpg")
+    assert p == "/config/www/doorbell/a.jpg" and u == "/local/doorbell/a.jpg"
+    assert dt._ha_snapshot_target({"ha_snapshot_dir": "/tmp/x"}, "a.jpg")[1] is None

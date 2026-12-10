@@ -40,6 +40,10 @@ DEFAULTS = {
     "DOORMAN_TALK_STREAM": "front_doorbell_twoway",
     # HA camera entity used for notification snapshots / fallback stills
     "DOORMAN_HA_CAMERA": "camera.front_doorbell",
+    # Where HA camera.snapshot writes the notification image (path inside HA).
+    # /media/... is served via media_source WITH auth (recommended); /config/www/...
+    # is public at /local/ without login.
+    "DOORMAN_HA_SNAPSHOT_DIR": "/config/www/doorbell",
     # HA notify service for homeowner alerts (domain.service)
     "DOORMAN_NOTIFY_SERVICE": "notify.all_devices",
     # Garden gate (open_gate tool). Empty cover = tool not offered to the model.
