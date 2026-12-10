@@ -11,7 +11,7 @@ def test_export_transcript_text_renders_roles_and_time(tmp_path, monkeypatch):
     tr.begin_session(trigger="doorbell", name="Ryan")
     tr.msg("visitor", "Hello, is Ryan home?")
     tr.msg("doorman", "He's working from home right now.")
-    tr.msg("tool", "notify_ryan", kind="notify")
+    tr.msg("tool", "notify_owner", kind="notify")
     rec = tr.end_session()
     text = tr.export_transcript_text(rec)
     assert "DOORBELL SESSION" in text
@@ -19,7 +19,7 @@ def test_export_transcript_text_renders_roles_and_time(tmp_path, monkeypatch):
     text_lines = text.splitlines()
     assert any("Visitor" in line and "Hello, is Ryan home?" in line for line in text_lines)
     assert any("Doorman" in line and "He's working from home" in line for line in text_lines)
-    assert any("Tool · notify" in line and "notify_ryan" in line for line in text_lines)
+    assert any("Tool · notify" in line and "notify_owner" in line for line in text_lines)
     # every message got its own line, each starting with a local-time clock
     import re
 

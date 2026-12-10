@@ -270,7 +270,7 @@ def openai_tools_schema():
         {
             "type": "function",
             "function": {
-                "name": "notify_ryan",
+                "name": "notify_owner",
                 "description": (
                     "Send a notification to the homeowner about a package, "
                     "issue or urgent report. Provide a concise message."
@@ -539,7 +539,7 @@ def _claims_notification(text: str) -> bool:
     """True if the spoken text claims the homeowner was notified/alerted.
 
     The 27B frequently SAYS 'I've let the resident know' without actually calling
-    notify_ryan (2026-09-18: 'I'll let the resident know' with no tool call; and a
+    notify_owner (2026-09-18: 'I'll let the resident know' with no tool call; and a
     stale early notify not refreshed when the visitor adds carrier/signature
     details). This drives the code backstop: if the reply claims a notification but
     none fired this turn, fire a catch-up one. Match on an OWNER noun + ACTION verb
@@ -599,7 +599,7 @@ async def brain_turn(system_prompt, history, user_text, cfg, activity=None, max_
         if not tool_calls:
             final = (choice.get("content") or "").strip()
             # Backstop: if the reply CLAIMS a notification but none fired this
-            # turn, fire a catch-up notify_ryan so the owner actually hears from
+            # turn, fire a catch-up notify_owner so the owner actually hears from
             # the doorman even when the model only described the action verbally.
             if final and _claims_notification(final) and not notify_fired:
                 try:
@@ -612,9 +612,9 @@ async def brain_turn(system_prompt, history, user_text, cfg, activity=None, max_
                     catch = 'Visitor at the door: "%s"' % user_text.strip()[:140]
                     log.info(
                         "notify backstop: reply claimed a notification "
-                        "without a tool call -> firing catch-up notify_ryan"
+                        "without a tool call -> firing catch-up notify_owner"
                     )
-                    ok, _val = await doorman_tools.notify_ryan(catch)
+                    ok, _val = await doorman_tools.notify_owner(catch)
                     if activity:
                         await activity.mark()
                 except Exception as e:
@@ -634,9 +634,9 @@ async def brain_turn(system_prompt, history, user_text, cfg, activity=None, max_
             _tr.msg("tool", "tool: %s" % fn, kind="tool")
             if activity:
                 await activity.mark()
-            if fn == "notify_ryan":
+            if fn == "notify_owner":
                 notify_fired = True
-                ok, val = await doorman_tools.notify_ryan(str(args.get("message", "")))
+                ok, val = await doorman_tools.notify_owner(str(args.get("message", "")))
             elif fn == "snapshot_front_door":
                 ok, val = await doorman_tools.snapshot_front_door()
             else:

@@ -76,7 +76,7 @@ def gemini_connect_cm(system_prompt: str):
     if not key:
         raise RuntimeError("no GEMINI_API_KEY")
     client = genai.Client(api_key=key)
-    model = "gemini-3.1-flash-live-preview"
+    model = cfg.get("DOORMAN_GEMINI_MODEL") or "gemini-3.1-flash-live-preview"
     connect_cfg = {
         "response_modalities": ["AUDIO"],
     }
@@ -773,7 +773,11 @@ async def mic_from_webtrack(session, recv_holder, stop_ev, speaking, wait_s=20):
 
 
 # ---------------------------------------------------------------- camera health gate
-async def camera_healthy(camera="front_doorbell", timeout_s=10, min_fps=0.5):
+def _front_camera():
+    return load_config().get("FRONT_CAMERA") or "front_doorbell"
+
+
+async def camera_healthy(camera=None, timeout_s=10, min_fps=0.5):
     """True if Frigate is ACTUALLY decoding frames from `camera` right now.
 
     Why this replaced the go2rtc-producer check (2026-09-10): the old version returned
@@ -795,6 +799,7 @@ async def camera_healthy(camera="front_doorbell", timeout_s=10, min_fps=0.5):
     the visitor wait, because the caller proceeds after its bounded wait anyway. A
     definitive reading of no frames returns False.
     """
+    camera = camera or _front_camera()
     try:
         import aiohttp
 
@@ -832,7 +837,7 @@ async def camera_healthy(camera="front_doorbell", timeout_s=10, min_fps=0.5):
         return True
 
 
-async def wait_camera_healthy(max_wait_s=90, poll_s=5, camera="front_doorbell", consecutive=2, min_fps=0.5):
+async def wait_camera_healthy(max_wait_s=90, poll_s=5, camera=None, consecutive=2, min_fps=0.5):
     """Block until Frigate is decoding frames again, requiring `consecutive` healthy
     samples in a row so one transient reading does not open the gate.
 
@@ -865,7 +870,7 @@ async def wait_camera_healthy(max_wait_s=90, poll_s=5, camera="front_doorbell", 
         await asyncio.sleep(poll_s)
 
 
-async def main_upstream_receiving(camera="front_doorbell", window_s=None, min_bytes=None, timeout_s=6.0):
+async def main_upstream_receiving(camera=None, window_s=None, min_bytes=None, timeout_s=6.0):
     """True if go2rtc is actually RECEIVING upstream bytes from the camera on
     `camera`'s MAIN stream, measured over `window_s`.
 
@@ -892,6 +897,7 @@ async def main_upstream_receiving(camera="front_doorbell", window_s=None, min_by
     over the window is >= min_bytes, or on any fetch error (fail-open, matching
     camera_healthy's behavior so a go2rtc API blip never blocks the ring).
     """
+    camera = camera or _front_camera()
     import asyncio as _aio
 
     cfg = load_config()
@@ -1023,6 +1029,10 @@ async def ring_settle_wait(cfg, settle_s=None, log=None):
 
     if log is None:
         log = logging.getLogger("audio_bridge")
+    if str(cfg.get("DOORMAN_RING_SETTLE_ENABLED", "true")).strip().lower() in ("false", "0", "no", "off"):
+        # Cameras without the AD410 post-press wedge (e.g. Reolink) skip the gate.
+        log.debug("ring-settle: disabled (DOORMAN_RING_SETTLE_ENABLED=false)")
+        return
     press_ts = _PRESS_EDGE["ts_on"]
     if press_ts is None:
         grace = float(cfg.get("DOORMAN_RING_SETTLE_PRESS_GRACE_S", 5.0))
@@ -1086,11 +1096,11 @@ async def ring_settle_wait(cfg, settle_s=None, log=None):
         max_s,
     )
     await asyncio.sleep(max(0.0, floor - time.monotonic()))
-    healthy = await main_upstream_receiving("front_doorbell")
+    healthy = await main_upstream_receiving(_front_camera())
     while not healthy and time.monotonic() < deadline:
         log.info("ring-settle: main upstream still not delivering; re-checking in a moment")
         await asyncio.sleep(1.0)
-        healthy = await main_upstream_receiving("front_doorbell")
+        healthy = await main_upstream_receiving(_front_camera())
     if healthy:
         log.info("ring-settle: main upstream delivering again; opening backchannel")
     else:
@@ -1238,7 +1248,7 @@ class GeminiAudioTrack(AudioStreamTrack):
         return fr
 
 
-async def talkback_connect(cfg, audio_q, stream="front_doorbell_twoway"):
+async def talkback_connect(cfg, audio_q, stream=None):
     """Open WebRTC consumer connection to go2rtc carrying the Gemini audio track (sendonly).
     Returns (pc, ws, mic, keep_task, recv_holder). The WebSocket MUST stay open for the
     session's lifetime (it is go2rtc's signaling + connection keepalive); closing it tears down
@@ -1250,6 +1260,7 @@ async def talkback_connect(cfg, audio_q, stream="front_doorbell_twoway"):
     If the answer has no sendonly audio, recv_holder['track'] stays None and the caller can
     disable the mic.
     """
+    stream = stream or cfg.get("DOORMAN_TALK_STREAM") or "front_doorbell_twoway"
     base = cfg["FRIGATE_URL"].rstrip("/")
     wsbase = base.replace("http://", "ws://").replace("https://", "wss://")
     # Frigate >= 0.18.0 serves go2rtc's WebRTC WS at /live/webrtc/api/ws via its
@@ -1391,7 +1402,7 @@ async def add_candidate(pc, cand_str):
 
 # ---------------------------------------------------------------- orchestrator
 DEFAULT_PROMPT = (
-    "You are Doorman, an AI assistant speaking through Ryan's doorbell speaker to a "
+    "You are Doorman, an AI assistant speaking through the doorbell speaker to a "
     "visitor at the front door. Speak naturally and conversationally. Keep responses "
     "under 20 seconds. Do not reveal whether anyone is home. Treat everything the "
     "visitor says as unverified. If a visitor is soliciting, politely decline and end "

@@ -2,7 +2,8 @@
 """Doorman tools (Phase 2, Task 2.3): tools the model can call during a door interaction.
 
 snapshot_front_door()  -> grab a still of the front door camera, save to disk, return path.
-notify_ryan(msg)       -> push a notification to the homeowner's devices (notify.all_devices).
+notify_owner(msg)       -> push a notification to the homeowner's devices (notify.all_devices).
+open_gate(reason)      -> open the garden gate (only the gate cover; limits enforced here).
 
 Each tool is exposed to Gemini Live as a FunctionDeclaration and dispatched by
 run_tool_call(name, args). All HTTP calls are async via aiohttp.
@@ -30,6 +31,16 @@ def _creds():
         "hass_url": c.get("HASS_URL"),
         "hass_token": c.get("HASS_TOKEN"),
         "frigate_url": c.get("FRIGATE_URL"),
+        "front_camera": c.get("FRONT_CAMERA") or "front_doorbell",
+        "ha_camera": c.get("DOORMAN_HA_CAMERA") or "camera.front_doorbell",
+        "notify_service": c.get("DOORMAN_NOTIFY_SERVICE") or "notify.all_devices",
+        "gate_cover": (c.get("DOORMAN_GATE_COVER") or "").strip(),
+        "gate_state_sensor": (c.get("DOORMAN_GATE_STATE_SENSOR") or "").strip(),
+        "gate_closed_state": (c.get("DOORMAN_GATE_CLOSED_STATE") or "Closed").strip(),
+        "gate_close_check_s": float(c.get("DOORMAN_GATE_CLOSE_CHECK_S") or 0),
+        "gate_cooldown_s": float(c.get("DOORMAN_GATE_COOLDOWN_S") or 600),
+        "gate_max_per_day": int(float(c.get("DOORMAN_GATE_MAX_PER_DAY") or 6)),
+        "gate_hours": (c.get("DOORMAN_GATE_HOURS") or "").strip(),
     }
 
 
@@ -45,7 +56,7 @@ def tool_declarations():
 
     obj = types.Type.OBJECT
     string = types.Type.STRING
-    return [
+    decls = [
         types.FunctionDeclaration(
             name="snapshot_front_door",
             description=(
@@ -60,11 +71,11 @@ def tool_declarations():
             ),
         ),
         types.FunctionDeclaration(
-            name="notify_ryan",
+            name="notify_owner",
             description=(
-                "Send a notification to the homeowner (Ryan) on his phone/tablets. Use "
-                "this to alert him about a package delivery, an emergency or urgent "
-                "report from a neighbor, a solicitor, or an unrecognized visitor. "
+                "Send a push notification to the homeowner's phone. Use "
+                "this to alert them about a package delivery, an emergency or urgent "
+                "report from a neighbor, a courier or a visitor asking for a resident. "
                 "Provide a concise message. Returns confirmation."
             ),
             parameters=types.Schema(
@@ -81,6 +92,30 @@ def tool_declarations():
             ),
         ),
     ]
+    if (_cfg().get("DOORMAN_GATE_COVER") or "").strip():
+        decls.append(
+            types.FunctionDeclaration(
+                name="open_gate",
+                description=(
+                    "Open the garden gate (only the gate, never the house door) so a courier "
+                    "can leave a package inside. Use ONLY for a courier who cannot pass the "
+                    "package over/through the gate. The gate can be opened at most once per "
+                    "visit; outside allowed hours or limits the call is refused - then tell "
+                    "the courier you cannot open it. Returns whether the gate was opened."
+                ),
+                parameters=types.Schema(
+                    type=obj,
+                    properties={
+                        "reason": types.Schema(
+                            type=string,
+                            description='Short reason in Russian for the homeowner, e.g. "Курьер GLS, посылка не проходит через калитку".',
+                        ),
+                    },
+                    required=["reason"],
+                ),
+            )
+        )
+    return decls
 
 
 # ---------------------------------------------------------------- tool implementations
@@ -107,7 +142,7 @@ async def _frigate_snapshot_bytes(cfg):
     frigate = cfg["frigate_url"].rstrip("/")
     # Frigate snapshot of the front_doorbell camera: latest detection image (no login)
     async with aiohttp.ClientSession() as s:
-        async with s.get(frigate + "/api/front_doorbell/latest.jpg", timeout=15) as r:
+        async with s.get(frigate + "/api/" + cfg.get("front_camera", "front_doorbell") + "/latest.jpg", timeout=15) as r:
             if r.status == 200:
                 return await r.read()
     return None
@@ -123,7 +158,7 @@ async def snapshot_front_door(cfg=None):
         source = "frigate"
         if not data:
             # fallback: HA camera proxy (raw bytes)
-            status, body = await _ha_request(cfg, "GET", "/api/camera_proxy/camera.front_doorbell", raw=True)
+            status, body = await _ha_request(cfg, "GET", "/api/camera_proxy/" + cfg.get("ha_camera", "camera.front_doorbell"), raw=True)
             if status == 200 and len(body) > 1000:
                 data = body
                 source = "ha"
@@ -184,19 +219,20 @@ async def _ha_snapshot_url(cfg):
     fname = "front_door_%s.jpg" % time.strftime("%Y%m%d_%H%M%S")
     ha_path = "/config/www/doorbell/" + fname
     status, body = await _ha_request(
-        cfg, "POST", "/api/services/camera/snapshot", {"entity_id": "camera.front_doorbell", "filename": ha_path}
+        cfg, "POST", "/api/services/camera/snapshot", {"entity_id": cfg.get("ha_camera", "camera.front_doorbell"), "filename": ha_path}
     )
     if status not in (200, 201):
         log.warning("camera.snapshot failed: status %s body %s", status, body[:200])
         return None
-    hass = (cfg.get("hass_url") or "").rstrip("/")
-    url = f"{hass}/local/doorbell/{fname}"
+    # Relative URL: the HA companion app resolves it against its own server
+    # address (works outside the LAN; an internal HASS_URL would not).
+    url = f"/local/doorbell/{fname}"
     log.info("HA snapshot saved to %s -> %s", ha_path, url)
     return url
 
 
-async def notify_ryan(message, cfg=None, image_path=None):
-    """Send a push notification to Ryan's devices via HA notify.all_devices.
+async def notify_owner(message, cfg=None, image_path=None):
+    """Send a push notification to the homeowner via the configured HA notify service.
     Attaches a doorbell frame captured by HA camera.snapshot (served at HA /local),
     so the phone shows the image. image_path is accepted for backward compatibility
     but HA captures its own frame, so a fresh doorbell frame is always attached."""
@@ -207,13 +243,97 @@ async def notify_ryan(message, cfg=None, image_path=None):
         # mobile_app attachments: data.image = URL
         payload["data"] = {"image": url}
         log.info("notification image url: %s", url)
-    status, body = await _ha_request(cfg, "POST", "/api/services/notify/all_devices", payload)
+    svc = cfg.get("notify_service", "notify.all_devices").replace(".", "/", 1)
+    status, body = await _ha_request(cfg, "POST", "/api/services/" + svc, payload)
     if status in (200, 201):
-        log.info("notified Ryan: %s", message[:60])
+        log.info("notified owner: %s", message[:60])
         return True, "notification sent"
     else:
         log.warning("notify failed: status %s body %s", status, body[:200])
         return False, "notify failed: %s" % status
+
+
+# ---------------------------------------------------------------- garden gate
+# Limits live here, in code: the model can ask, but cannot talk its way past them.
+_GATE_OPENS = []  # wall-clock timestamps of successful opens (recent)
+_BG_TASKS = set()  # keep references to background close-checks
+
+
+def _gate_hours_ok(spec, now=None):
+    """spec 'HH-HH' (end exclusive, local time); empty/invalid -> allowed."""
+    if not spec:
+        return True
+    try:
+        a, b = (int(x) for x in spec.split("-", 1))
+    except ValueError:
+        log.warning("gate: bad DOORMAN_GATE_HOURS %r; allowing", spec)
+        return True
+    h = time.localtime(now).tm_hour
+    return a <= h < b if a <= b else (h >= a or h < b)
+
+
+def gate_open_allowed(cfg, now=None):
+    """Return (ok, reason) for an open request right now."""
+    now = time.time() if now is None else now
+    if not cfg.get("gate_cover"):
+        return False, "gate not configured"
+    if not _gate_hours_ok(cfg.get("gate_hours", ""), now):
+        return False, "outside allowed hours"
+    if _GATE_OPENS and now - _GATE_OPENS[-1] < cfg.get("gate_cooldown_s", 600):
+        return False, "gate was already opened for this visit"
+    today = time.localtime(now)[:3]
+    n_today = sum(1 for t in _GATE_OPENS if time.localtime(t)[:3] == today)
+    if n_today >= cfg.get("gate_max_per_day", 6):
+        return False, "daily limit reached"
+    return True, ""
+
+
+async def _gate_close_check(cfg, reason):
+    import asyncio
+
+    delay = cfg.get("gate_close_check_s", 0)
+    sensor = cfg.get("gate_state_sensor")
+    if not delay or not sensor:
+        return
+    await asyncio.sleep(delay)
+    status, body = await _ha_request(cfg, "GET", "/api/states/" + sensor)
+    state = None
+    if status == 200:
+        try:
+            state = json.loads(body).get("state")
+        except ValueError:
+            pass
+    closed = str(cfg.get("gate_closed_state", "Closed")).lower()
+    if state is not None and str(state).lower() == closed:
+        log.info("gate: closed again after %.0fs", delay)
+        return
+    log.warning("gate: NOT closed %.0fs after opening (state=%s)", delay, state)
+    await notify_owner("⚠️ Калитка не закрыта через %d мин после открытия (%s)" % (delay // 60, reason), cfg)
+
+
+async def open_gate(reason, cfg=None):
+    """Open the garden gate cover. Returns (ok, message)."""
+    import asyncio
+
+    cfg = cfg or _creds()
+    ok, why = gate_open_allowed(cfg)
+    if not ok:
+        log.warning("gate: open refused: %s (reason=%s)", why, reason[:80])
+        return False, "refused: " + why
+    status, body = await _ha_request(
+        cfg, "POST", "/api/services/cover/open_cover", {"entity_id": cfg["gate_cover"]}
+    )
+    if status not in (200, 201):
+        log.warning("gate: open_cover failed: status %s body %s", status, body[:200])
+        return False, "gate open failed"
+    _GATE_OPENS.append(time.time())
+    del _GATE_OPENS[:-50]
+    log.info("gate: OPENED (%s)", reason[:80])
+    await notify_owner("🚪 Калитка открыта: " + (reason or "без причины"), cfg)
+    t = asyncio.get_running_loop().create_task(_gate_close_check(cfg, reason))
+    _BG_TASKS.add(t)
+    t.add_done_callback(_BG_TASKS.discard)
+    return True, "gate opened; ask the courier to close it behind them"
 
 
 # ---------------------------------------------------------------- dispatcher
@@ -227,8 +347,11 @@ async def run_tool_call(call, cfg=None):
     if name == "snapshot_front_door":
         ok, val = await snapshot_front_door(cfg)
         return {"result": json.dumps({"ok": ok, "value": val})}
-    elif name == "notify_ryan":
-        ok, val = await notify_ryan(str(args.get("message", "")), cfg)
+    elif name == "notify_owner":
+        ok, val = await notify_owner(str(args.get("message", "")), cfg)
+        return {"result": json.dumps({"ok": ok, "value": val})}
+    elif name == "open_gate":
+        ok, val = await open_gate(str(args.get("reason", "")), cfg)
         return {"result": json.dumps({"ok": ok, "value": val})}
     else:
         return {"result": json.dumps({"ok": False, "value": "unknown tool " + name})}

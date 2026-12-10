@@ -36,6 +36,26 @@ DEFAULTS = {
     "GO2RTC_URL": "http://127.0.0.1:1984",
     "FRIGATE_TOPIC": "frigate/events",
     "FRONT_CAMERA": "front_doorbell",
+    # go2rtc stream carrying the doorbell backchannel (talkback WebRTC consumer)
+    "DOORMAN_TALK_STREAM": "front_doorbell_twoway",
+    # HA camera entity used for notification snapshots / fallback stills
+    "DOORMAN_HA_CAMERA": "camera.front_doorbell",
+    # HA notify service for homeowner alerts (domain.service)
+    "DOORMAN_NOTIFY_SERVICE": "notify.all_devices",
+    # Garden gate (open_gate tool). Empty cover = tool not offered to the model.
+    "DOORMAN_GATE_COVER": "",
+    # Optional HA sensor reporting the physical gate state; its "closed" value below.
+    "DOORMAN_GATE_STATE_SENSOR": "",
+    "DOORMAN_GATE_CLOSED_STATE": "Closed",
+    # Seconds after opening to check the gate is closed again (0 = no check).
+    "DOORMAN_GATE_CLOSE_CHECK_S": 180,
+    # Hard limits enforced in code (not in the prompt).
+    "DOORMAN_GATE_COOLDOWN_S": 600,
+    "DOORMAN_GATE_MAX_PER_DAY": 6,
+    # Local hours when opening is allowed, "HH-HH" (end exclusive). Empty = always.
+    "DOORMAN_GATE_HOURS": "07-21",
+    # Gemini Live model
+    "DOORMAN_GEMINI_MODEL": "gemini-3.1-flash-live-preview",
     "DOORMAN_CLIP_FALLBACK_WINDOW_S": 300,
     # doorbell camera mic RTSP (visitor audio in)
     "CAM_MIC_RTSP": ("rtsp://admin:<doorbell-pass>@127.0.0.1:554/cam/realmonitor?channel=1&subtype=1"),
@@ -185,6 +205,8 @@ DEFAULTS = {
     # backchannel (AD410 blue-window guard). Then poll go2rtc upstream bytes
     # until the main stream resumes, capped at DOORMAN_RING_SETTLE_MAX_S.
     # 0 = no fixed floor; the upstream poll is the only gate.
+    # false = skip the whole post-press gate (cameras without the AD410 wedge).
+    "DOORMAN_RING_SETTLE_ENABLED": "true",
     "DOORMAN_RING_SETTLE_S": 12.0,
     "DOORMAN_RING_SETTLE_MAX_S": 45.0,
     # Wait this long for the HA WS press edge of the same ring to arrive when

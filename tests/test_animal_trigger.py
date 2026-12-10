@@ -144,13 +144,13 @@ async def _run_animal_voice():
         calls["voice"] = {"prompt": system_prompt, "trigger": trigger_text, "duration_s": duration_s}
         return 0
 
-    orig_notify, orig_run = tools.notify_ryan, dm.run_interaction
-    tools.notify_ryan = fake_notify
+    orig_notify, orig_run = tools.notify_owner, dm.run_interaction
+    tools.notify_owner = fake_notify
     dm.run_interaction = fake_run
     try:
         await dm.animal_reaction("cat", {}, "voice")
     finally:
-        tools.notify_ryan, dm.run_interaction = orig_notify, orig_run
+        tools.notify_owner, dm.run_interaction = orig_notify, orig_run
     assert "cat" in calls.get("notify", ""), calls
     assert "cat" in calls.get("voice", {}).get("prompt", ""), calls
     print("PASS animal_reaction voice: notify + short animal voice session")
@@ -167,13 +167,13 @@ async def _run_animal_notify_only():
         calls["voice"] = True
         return 0
 
-    orig_notify, orig_run = tools.notify_ryan, dm.run_interaction
-    tools.notify_ryan = fake_notify
+    orig_notify, orig_run = tools.notify_owner, dm.run_interaction
+    tools.notify_owner = fake_notify
     dm.run_interaction = fake_run
     try:
         await dm.animal_reaction("dog", {}, "notify")
     finally:
-        tools.notify_ryan, dm.run_interaction = orig_notify, orig_run
+        tools.notify_owner, dm.run_interaction = orig_notify, orig_run
     assert "dog" in calls.get("notify", ""), calls
     assert "voice" not in calls, calls  # no voice session in notify mode
     print("PASS animal_reaction notify: notify only, no voice session")

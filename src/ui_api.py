@@ -63,7 +63,7 @@ async def _camera_healthy():
     try:
         import audio_bridge as ab
 
-        return bool(await ab.camera_healthy(camera="front_doorbell"))
+        return bool(await ab.camera_healthy())
     except Exception:
         return None  # probe failed -> unknown (UI shows amber)
 
@@ -565,12 +565,12 @@ async def api_restart_method_not_allowed(request):
 
 async def api_notify_test(request):
     # Send a real push to the homeowner's devices via the same path the
-    # notify_ryan tool uses (HA notify/all_devices). Lets the user verify the
+    # notify_owner tool uses (HA notify/all_devices). Lets the user verify the
     # notification pipeline end-to-end from the UI.
     try:
         import doorman_tools
 
-        ok, val = await doorman_tools.notify_ryan(
+        ok, val = await doorman_tools.notify_owner(
             "Doorman UI: test notification. If your phone buzzed, the pipeline is healthy.", doorman_tools._creds()
         )
         return web.json_response({"ok": bool(ok), "detail": str(val)})

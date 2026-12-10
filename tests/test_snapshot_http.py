@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Task 3 (HA-native): verify notify_ryan attaches a doorbell frame captured by
+"""Task 3 (HA-native): verify notify_owner attaches a doorbell frame captured by
 HA camera.snapshot, served at HA /local. No container HTTP server, no SSH.
 
 Run: .venv/bin/python tests/test_snapshot_http.py   (from the repo root)

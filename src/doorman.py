@@ -5,7 +5,7 @@ Gemini Live voice interaction with tools.
 Trigger: subscribes to Frigate MQTT `frigate/events` for the front doorbell camera.
 On a `new` person/face event (debounced, not already-interacting), launches a full
 voice session: Doorman greets, converses per household policy, and can call
-snapshot_front_door / notify_ryan tools.
+snapshot_front_door / notify_owner tools.
 
 This reuses the verified audio bridge building blocks from audio_bridge.py:
   - gemini_connect_cm / mic_to_gemini / talkback_connect / SpeakingState
@@ -35,6 +35,9 @@ log = logging.getLogger("doorman")
 # Frigate MQTT config (from doorman_config: env > profile files > defaults)
 import doorman_config as _dc  # noqa: E402
 
+# Load the mounted .env BEFORE module-level config reads: without compose env_file
+# (Portainer cannot see the host .env path) these constants would get defaults.
+_dc.load_env_file()
 _CFG = _dc.load()
 MQTT_HOST = _CFG["MQTT_HOST"]
 MQTT_PORT = _CFG["MQTT_PORT"]
@@ -65,7 +68,7 @@ def load_mqtt_creds():
 # ---------------------------------------------------------------- extended receive loop w/ tools
 async def receive_loop_with_tools(session, audio_out_q, stop_ev, speaking, activity=None):
     """Like audio_bridge.gemini_receive_loop but ALSO handles tool_call responses:
-    when the model requests snapshot_front_door / notify_ryan, execute and reply.
+    when the model requests snapshot_front_door / notify_owner, execute and reply.
     If `activity` (ActivityClock) is given, it is marked on visitor/AI/tool activity
     so an idle watchdog can end the interaction when the visitor goes silent."""
     try:
@@ -213,7 +216,7 @@ async def run_interaction(system_prompt, trigger_text, duration_s=INTERACTION_MA
         from google import genai
 
         client = genai.Client(api_key=cfg["GEMINI_API_KEY"])
-        model = "gemini-3.1-flash-live-preview"
+        model = cfg.get("DOORMAN_GEMINI_MODEL") or "gemini-3.1-flash-live-preview"
         cm = client.aio.live.connect(model=model, config=cfg_tools)
 
         async with cm as session:
@@ -432,7 +435,7 @@ async def animal_reaction(label, cfg, behavior, event_id=None):
 
     msg = "A %s is at the front door." % label
     try:
-        ok, val = await _tools.notify_ryan(msg)
+        ok, val = await _tools.notify_owner(msg)
         log.info("animal notify for %s -> %s", label, val)
     except Exception as e:
         log.warning("animal notify error: %s", e)

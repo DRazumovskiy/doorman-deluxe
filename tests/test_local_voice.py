@@ -228,7 +228,7 @@ def test_tool_schema():
 
     s = vl.openai_tools_schema()
     names = sorted(t["function"]["name"] for t in s)
-    check("tools", names, ["notify_ryan", "snapshot_front_door"])
+    check("tools", names, ["notify_owner", "snapshot_front_door"])
 
 
 # ---------------------------------------------------------------- HTTP-level stub tests
@@ -260,7 +260,7 @@ class _Stub(http.server.BaseHTTPRequestHandler):
                         {
                             "id": "c1",
                             "type": "function",
-                            "function": {"name": "notify_ryan", "arguments": '{"message": "x"}'},
+                            "function": {"name": "notify_owner", "arguments": '{"message": "x"}'},
                         }
                     ],
                 }
@@ -339,8 +339,8 @@ def test_clients():
     async def fake_notify(message, cfg=None, image_path=None):
         return True, "notification sent"
 
-    _orig = doorman_tools.notify_ryan
-    doorman_tools.notify_ryan = fake_notify
+    _orig = doorman_tools.notify_owner
+    doorman_tools.notify_owner = fake_notify
     cfg = {
         "DOORMAN_STT_BASE_URL": "http://127.0.0.1:18301",
         "DOORMAN_TTS_BASE_URL": "http://127.0.0.1:18880",
@@ -378,7 +378,7 @@ def test_clients():
 
         asyncio.run(main())
     finally:
-        doorman_tools.notify_ryan = _orig
+        doorman_tools.notify_owner = _orig
         for s in srvs:
             s.shutdown()
 

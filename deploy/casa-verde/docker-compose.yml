@@ -1,0 +1,39 @@
+# Doorkeeper (doorman-deluxe fork) — стек Portainer на homeauto.
+# Образ собирается локально из ~/doorkeeper:
+#   sudo docker build -t doorkeeper:local ~/doorkeeper
+# Данные: /mnt/nvme1/data/doorkeeper/{data,snapshots} (владелец uid 1000 = doorman в контейнере).
+# Промпт: deploy/casa-verde/prompts.json -> /mnt/nvme1/data/doorkeeper/data/prompts.json
+#
+# Сеть: в одной docker-сети с Frigate (`frigate`, создаётся стеком Frigate compose/5).
+#  - Frigate API и go2rtc WebRTC WS: http://frigate:5000 (внутренний порт, без авторизации).
+#  - RTSP-ретрансляция для микрофона: rtsp://frigate:8554/<camera>.
+#  - WebRTC (UDP) идёт напрямую на адрес frigate в этой сети (host-кандидаты go2rtc).
+#  - HA (network host) — через host.docker.internal (= 172.17.0.1).
+#  - `proxy` — чтобы позже опубликовать веб-интерфейс (:8090) через npm с ACL «Only LAN».
+services:
+  doorkeeper:
+    image: doorkeeper:local
+    container_name: doorkeeper
+    restart: unless-stopped
+    # Без env_file: Portainer выполняет compose у себя в контейнере и не видит /home/dar.
+    # doorman сам читает смонтированный /app/.env при старте (doorman_config.load_env_file).
+    volumes:
+      - /mnt/nvme1/data/doorkeeper/data:/data
+      - /mnt/nvme1/data/doorkeeper/snapshots:/snapshots
+      - /home/dar/doorkeeper/.env:/app/.env  # веб-интерфейс читает/пишет .env
+    environment:
+      DOORMAN_SNAPSHOT_DIR: /snapshots
+      DOORMAN_DATA_DIR: /data
+      TZ: Europe/Rome
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      frigate:
+        gw_priority: 1
+      proxy: {}
+
+networks:
+  frigate:
+    external: true
+  proxy:
+    external: true

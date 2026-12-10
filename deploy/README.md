@@ -38,4 +38,4 @@ to frigate/events (NRestarts increments). A healthy restart logs
   before greeting - greets by name if recognized, unknown if not. (Delay tuning deferred to
   future plans; see plan.)
 - On trigger: opens Gemini Live voice session, talks through the doorbell, and can call
-  snapshot_front_door + notify_ryan tools.
+  snapshot_front_door + notify_owner tools.
