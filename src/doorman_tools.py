@@ -35,6 +35,8 @@ def _creds():
         "front_camera": c.get("FRONT_CAMERA") or "front_doorbell",
         "ha_camera": c.get("DOORMAN_HA_CAMERA") or "camera.front_doorbell",
         "notify_service": c.get("DOORMAN_NOTIFY_SERVICE") or "notify.all_devices",
+        "notify_image_entity": (c.get("DOORMAN_NOTIFY_IMAGE_ENTITY") or "").strip(),
+        "notify_image_max_age_s": float(c.get("DOORMAN_NOTIFY_IMAGE_MAX_AGE_S") or 600),
         "ha_snapshot_dir": (c.get("DOORMAN_HA_SNAPSHOT_DIR") or "/config/www/doorbell").strip(),
         "house_state_entity": (c.get("DOORMAN_HOUSE_STATE_ENTITY") or "").strip(),
         "gate_cover": (c.get("DOORMAN_GATE_COVER") or "").strip(),
@@ -268,16 +270,46 @@ async def _ha_snapshot_url(cfg):
     return url
 
 
+async def _entity_image_url(cfg, now=None):
+    """Notification URL of an HA image entity (e.g. Frigate's image.camera_04_person:
+    the best frame Frigate picked), via /api/image_proxy - requires auth, no files.
+    None if the entity is missing or its picture is older than notify_image_max_age_s
+    (then it would be the previous visitor)."""
+    from datetime import datetime
+
+    ent = cfg.get("notify_image_entity")
+    try:
+        status, body = await _ha_request(cfg, "GET", "/api/states/" + ent)
+        if status != 200:
+            log.warning("notify image entity %s: status %s", ent, status)
+            return None
+        ts = datetime.fromisoformat(json.loads(body).get("state") or "").timestamp()
+    except Exception as e:
+        log.warning("notify image entity %s: %s", ent, e)
+        return None
+    age = (now if now is not None else time.time()) - ts
+    max_age = cfg.get("notify_image_max_age_s") or 600
+    if age > max_age:
+        log.info("notify image entity %s is %.0fs old (> %ss): no image", ent, age, max_age)
+        return None
+    return "/api/image_proxy/" + ent
+
+
 async def notify_owner(message, cfg=None, image_path=None):
     """Send a push notification to the homeowner via the configured HA notify service.
-    Attaches a doorbell frame captured by HA camera.snapshot (served at HA /local),
-    so the phone shows the image. image_path is accepted for backward compatibility
-    but HA captures its own frame, so a fresh doorbell frame is always attached."""
+
+    Image: DOORMAN_NOTIFY_IMAGE_ENTITY set -> that HA image entity via image_proxy
+    (auth required, nothing written anywhere); otherwise a frame captured by HA
+    camera.snapshot into DOORMAN_HA_SNAPSHOT_DIR (upstream behaviour).
+    image_path is accepted for backward compatibility and ignored."""
     cfg = cfg or _creds()
     payload = {"message": message, "title": "Doorman"}
-    url = await _ha_snapshot_url(cfg)
+    if cfg.get("notify_image_entity"):
+        url = await _entity_image_url(cfg)
+    else:
+        url = await _ha_snapshot_url(cfg)
     if url:
-        # mobile_app attachments: data.image = URL
+        # mobile_app attachments: data.image = URL (relative: the app adds its server + auth)
         payload["data"] = {"image": url}
         log.info("notification image url: %s", url)
     svc = cfg.get("notify_service", "notify.all_devices").replace(".", "/", 1)

@@ -31,6 +31,6 @@
 - Ограничения, влияющие на безопасность (калитка: часы, лимиты, только cover калитки), — в коде
   (`src/doorman_tools.py`), а не в промпте.
 - Штатные автоматизации HA «Open gate» отпирают ещё и входную дверь — из doorkeeper их не вызывать.
-- Снимки для пушей — в `/media/doorkeeper` (`DOORMAN_HA_SNAPSHOT_DIR`, URL `/media/local/...` с авторизацией). Не класть в `/config/www` — это публично (`/local/` без логина).
+- Картинка пуша — `image.camera_04_person` (лучший кадр Frigate) через `/api/image_proxy/…` (`DOORMAN_NOTIFY_IMAGE_ENTITY`, с авторизацией, файлов не пишет; старше 10 мин — пуш без картинки). Все данные doorkeeper — только в `/mnt/nvme1/data/doorkeeper` (решение Мити): ничего не писать в папки HA (`/config/www` публичная, `/media` чужая).
 - Перед проигрыванием звука в домофон (тесты talkback) — предупредить Митю.
 - Ответ go2rtc `/api/streams` и `tools/talkback_consumer_diag.py` печатают URL с паролем RTSP — маскировать вывод.

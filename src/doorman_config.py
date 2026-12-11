@@ -40,6 +40,11 @@ DEFAULTS = {
     "DOORMAN_TALK_STREAM": "front_doorbell_twoway",
     # HA camera entity used for notification snapshots / fallback stills
     "DOORMAN_HA_CAMERA": "camera.front_doorbell",
+    # Notification image from an HA image entity (e.g. Frigate image.camera_04_person,
+    # Frigate's best frame), sent as /api/image_proxy/<entity> - auth required, no
+    # files. Set -> DOORMAN_HA_SNAPSHOT_DIR is not used. Older than MAX_AGE_S -> no image.
+    "DOORMAN_NOTIFY_IMAGE_ENTITY": "",
+    "DOORMAN_NOTIFY_IMAGE_MAX_AGE_S": 600,
     # Where HA camera.snapshot writes the notification image (path inside HA).
     # /media/... is served via media_source WITH auth (recommended); /config/www/...
     # is public at /local/ without login.
