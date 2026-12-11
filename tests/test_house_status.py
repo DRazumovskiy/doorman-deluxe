@@ -22,7 +22,7 @@ def _fake(status, state=None, exc=None):
 
 
 def test_mapping(monkeypatch):
-    for raw, want in [("Operative", "someone_home"), ("Sleep", "asleep"), ("Alone", "nobody_home"),
+    for raw, want in [("Operative", "Operative"), ("Sleep", "Sleep"), ("Alone", "Alone"),
                       ("Panic", "unknown"), ("unavailable", "unknown")]:
         monkeypatch.setattr(dt, "_ha_request", _fake(200, raw))
         ok, val = asyncio.run(dt.house_status(CFG))
@@ -45,4 +45,4 @@ def test_dispatcher(monkeypatch):
         args = {}
 
     r = asyncio.run(dt.run_tool_call(C(), CFG))
-    assert json.loads(r["result"]) == {"ok": True, "value": "asleep"}
+    assert json.loads(r["result"]) == {"ok": True, "value": "Sleep"}

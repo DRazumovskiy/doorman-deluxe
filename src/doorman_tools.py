@@ -4,7 +4,7 @@
 snapshot_front_door()  -> grab a still of the front door camera, save to disk, return path.
 notify_owner(msg)       -> push a notification to the homeowner's devices (notify.all_devices).
 open_gate(reason)      -> open the garden gate (only the gate cover; limits enforced here).
-house_status()         -> someone_home / asleep / nobody_home / unknown (from a house-mode entity).
+house_status()         -> Operative / Sleep / Alone / unknown (house-mode entity, e.g. input_select).
 
 Each tool is exposed to Gemini Live as a FunctionDeclaration and dispatched by
 run_tool_call(name, args). All HTTP calls are async via aiohttp.
@@ -125,8 +125,9 @@ def tool_declarations():
             types.FunctionDeclaration(
                 name="house_status",
                 description=(
-                    "Check whether the residents are at home right now. Returns one of: "
-                    "someone_home, asleep (everyone is sleeping), nobody_home, unknown. "
+                    "Check the house mode right now. Returns one of: Operative (someone is "
+                    "at home), Sleep (everyone at home is sleeping), Alone (nobody is at home), "
+                    "unknown. "
                     "Use it when a neighbour or someone asking for a resident is at the gate, "
                     "to decide what to tell them."
                 ),
@@ -405,12 +406,12 @@ async def open_gate(reason, cfg=None):
     return True, "gate opened; ask the courier to close it behind them"
 
 
-_HOUSE_STATES = {"operative": "someone_home", "sleep": "asleep", "alone": "nobody_home"}
+_HOUSE_STATES = {"operative": "Operative", "sleep": "Sleep", "alone": "Alone"}
 
 
 async def house_status(cfg=None):
-    """Map the house-mode entity (e.g. input_select Operative/Sleep/Alone) to a coarse
-    status. Anything else (Panic, unavailable, errors) -> 'unknown', never the raw value."""
+    """House mode as named in HA: Operative / Sleep / Alone. Any other state
+    (unavailable, other modes) or an error -> 'unknown'; other raw values never leak."""
     cfg = cfg or _creds()
     ent = cfg.get("house_state_entity")
     if not ent:
