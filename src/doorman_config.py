@@ -46,6 +46,8 @@ DEFAULTS = {
     "DOORMAN_HA_SNAPSHOT_DIR": "/config/www/doorbell",
     # HA notify service for homeowner alerts (domain.service)
     "DOORMAN_NOTIFY_SERVICE": "notify.all_devices",
+    # house_status tool: HA entity whose state is Operative / Sleep / Alone. Empty = no tool.
+    "DOORMAN_HOUSE_STATE_ENTITY": "",
     # Garden gate (open_gate tool). Empty cover = tool not offered to the model.
     "DOORMAN_GATE_COVER": "",
     # Optional HA sensor reporting the physical gate state; its "closed" value below.

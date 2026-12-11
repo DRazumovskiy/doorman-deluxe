@@ -4,6 +4,7 @@
 snapshot_front_door()  -> grab a still of the front door camera, save to disk, return path.
 notify_owner(msg)       -> push a notification to the homeowner's devices (notify.all_devices).
 open_gate(reason)      -> open the garden gate (only the gate cover; limits enforced here).
+house_status()         -> someone_home / asleep / nobody_home / unknown (from a house-mode entity).
 
 Each tool is exposed to Gemini Live as a FunctionDeclaration and dispatched by
 run_tool_call(name, args). All HTTP calls are async via aiohttp.
@@ -35,6 +36,7 @@ def _creds():
         "ha_camera": c.get("DOORMAN_HA_CAMERA") or "camera.front_doorbell",
         "notify_service": c.get("DOORMAN_NOTIFY_SERVICE") or "notify.all_devices",
         "ha_snapshot_dir": (c.get("DOORMAN_HA_SNAPSHOT_DIR") or "/config/www/doorbell").strip(),
+        "house_state_entity": (c.get("DOORMAN_HOUSE_STATE_ENTITY") or "").strip(),
         "gate_cover": (c.get("DOORMAN_GATE_COVER") or "").strip(),
         "gate_state_sensor": (c.get("DOORMAN_GATE_STATE_SENSOR") or "").strip(),
         "gate_closed_state": (c.get("DOORMAN_GATE_CLOSED_STATE") or "Closed").strip(),
@@ -114,6 +116,19 @@ def tool_declarations():
                     },
                     required=["reason"],
                 ),
+            )
+        )
+    if (_cfg().get("DOORMAN_HOUSE_STATE_ENTITY") or "").strip():
+        decls.append(
+            types.FunctionDeclaration(
+                name="house_status",
+                description=(
+                    "Check whether the residents are at home right now. Returns one of: "
+                    "someone_home, asleep (everyone is sleeping), nobody_home, unknown. "
+                    "Use it when a neighbour or someone asking for a resident is at the gate, "
+                    "to decide what to tell them."
+                ),
+                parameters=types.Schema(type=obj, properties={}, required=[]),
             )
         )
     return decls
@@ -358,6 +373,33 @@ async def open_gate(reason, cfg=None):
     return True, "gate opened; ask the courier to close it behind them"
 
 
+_HOUSE_STATES = {"operative": "someone_home", "sleep": "asleep", "alone": "nobody_home"}
+
+
+async def house_status(cfg=None):
+    """Map the house-mode entity (e.g. input_select Operative/Sleep/Alone) to a coarse
+    status. Anything else (Panic, unavailable, errors) -> 'unknown', never the raw value."""
+    cfg = cfg or _creds()
+    ent = cfg.get("house_state_entity")
+    if not ent:
+        return False, "unknown"
+    try:
+        status, body = await _ha_request(cfg, "GET", "/api/states/" + ent)
+    except Exception as e:  # network / timeout
+        log.warning("house_status: %s -> %s", ent, e)
+        return False, "unknown"
+    if status != 200:
+        log.warning("house_status: %s -> status %s", ent, status)
+        return False, "unknown"
+    try:
+        raw = (json.loads(body).get("state") or "").strip().lower()
+    except ValueError:
+        return False, "unknown"
+    val = _HOUSE_STATES.get(raw, "unknown")
+    log.info("house_status: %s -> %s", ent, val)
+    return True, val
+
+
 # ---------------------------------------------------------------- dispatcher
 async def run_tool_call(call, cfg=None):
     """Execute a Gemini FunctionCall; return a dict {'result': ...} for send_tool_response.
@@ -371,6 +413,9 @@ async def run_tool_call(call, cfg=None):
         return {"result": json.dumps({"ok": ok, "value": val})}
     elif name == "notify_owner":
         ok, val = await notify_owner(str(args.get("message", "")), cfg)
+        return {"result": json.dumps({"ok": ok, "value": val})}
+    elif name == "house_status":
+        ok, val = await house_status(cfg)
         return {"result": json.dumps({"ok": ok, "value": val})}
     elif name == "open_gate":
         ok, val = await open_gate(str(args.get("reason", "")), cfg)
