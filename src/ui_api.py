@@ -162,6 +162,9 @@ async def api_clip(request):
     time-overlap fallback). 200 video/mp4; 404 if no matching event with a
     clip; 502 if Frigate is unreachable."""
     sid = request.match_info["id"]
+    rec = await _clips.recording_clip_path(sid)
+    if rec:
+        return web.FileResponse(rec, headers={"Content-Type": "video/mp4", "Cache-Control": "private, max-age=86400"})
     ev = _CLIP_CACHE.get(sid)
     if ev is None:
         try:
@@ -247,6 +250,10 @@ async def _resolve_clip(session_id):
     view of the same session does not re-resolve. Returns None when the
     session has no resolvable event, Frigate is unreachable, or the fetch
     fails — the caller simply omits clip.mp4 from the zip."""
+    rec = await _clips.recording_clip_path(session_id)
+    if rec:
+        with open(rec, "rb") as f:
+            return f.read()
     ev = _CLIP_CACHE.get(session_id)
     if ev is None:
         try:
