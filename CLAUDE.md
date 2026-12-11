@@ -18,8 +18,10 @@
   (веб-интерфейс через npm: `doorkeeper:8090`, Access List «Only LAN»).
 - Образ собирается локально: `sudo docker build -t doorkeeper:local ~/doorkeeper`, затем redeploy стека
   через API Portainer (`PUT /api/stacks/31?endpointId=2`).
-- Конфиг — `~/doorkeeper/.env` (600, смонтирован в `/app/.env`, читается при старте; `env_file` в compose
+- Конфиг — `~/doorkeeper/.env` (600, смонтирован в `/app/.env` как отдельный файл, читается при старте; `env_file` в compose
   не используется — Portainer не видит `/home/dar`). Секреты из него не печатать.
+- После правки `.env` нужен `docker restart doorkeeper`: redeploy стека без изменений compose/образа контейнер не пересоздаёт, а `sed -i` подменяет файл — в контейнере остаётся старый, пока его не перезапустить.
+- Модель — `DOORMAN_GEMINI_MODEL` (с 2026-12-11 `gemini-4-live`), голос — `DOORMAN_VOICE` (пусто = голос модели по умолчанию).
 - Промпт — `deploy/casa-verde/prompts.json` → копировать в `/mnt/nvme1/data/doorkeeper/data/prompts.json`
   (uid 1000). Промпт и код с новыми инструментами выкладывать одновременно.
 - **Выкладка (пересоздание контейнера, замена промпта) — только с «да» Мити**: агент управляет калиткой.
