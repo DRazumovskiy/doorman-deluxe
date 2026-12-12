@@ -66,11 +66,42 @@ def load_mqtt_creds():
 
 
 # ---------------------------------------------------------------- extended receive loop w/ tools
-async def receive_loop_with_tools(session, audio_out_q, stop_ev, speaking, activity=None):
+async def wait_goodbye_played(audio_q, track, speaking, tail_s, quiet_s=0.6, cap_s=20.0, poll_s=0.1):
+    """After end_call: wait until the AI has stopped producing audio and everything
+    queued has been sent to the doorbell (audio_q + the track's buffers empty) for
+    quiet_s straight, then tail_s more for the camera's own playback buffer.
+    Bounded by cap_s so a chatty model can't keep the line open forever.
+    Returns the seconds waited."""
+    loop = asyncio.get_event_loop()
+    t0 = loop.time()
+    quiet_since = None
+    while loop.time() - t0 < cap_s:
+        pending = (
+            not audio_q.empty()
+            or bool(getattr(track, "_in_buf", b""))
+            or bool(getattr(track, "_out_buf", b""))
+            or bool(getattr(speaking, "_active", False))
+        )
+        now = loop.time()
+        if pending:
+            quiet_since = None
+        elif quiet_since is None:
+            quiet_since = now
+        elif now - quiet_since >= quiet_s:
+            break
+        await asyncio.sleep(poll_s)
+    await asyncio.sleep(max(0.0, float(tail_s)))
+    return loop.time() - t0
+
+
+async def receive_loop_with_tools(session, audio_out_q, stop_ev, speaking, activity=None, end_call_ev=None):
     """Like audio_bridge.gemini_receive_loop but ALSO handles tool_call responses:
     when the model requests snapshot_front_door / notify_owner, execute and reply.
     If `activity` (ActivityClock) is given, it is marked on visitor/AI/tool activity
-    so an idle watchdog can end the interaction when the visitor goes silent."""
+    so an idle watchdog can end the interaction when the visitor goes silent.
+    If `end_call_ev` is given, it is set at the turn_complete that follows an
+    end_call tool call (the goodbye turn is over)."""
+    end_call_pending = False
     try:
         while not stop_ev.is_set():
             try:
@@ -105,6 +136,8 @@ async def receive_loop_with_tools(session, audio_out_q, stop_ev, speaking, activ
                         if getattr(sc, "turn_complete", False):
                             log.info("turn complete")
                             await speaking.mark_idle()
+                            if end_call_pending and end_call_ev is not None:
+                                end_call_ev.set()
                     # Handle tool calls
                     tc = getattr(response, "tool_call", None)
                     if tc and getattr(tc, "function_calls", None):
@@ -123,6 +156,11 @@ async def receive_loop_with_tools(session, audio_out_q, stop_ev, speaking, activ
                                 r = await doorman_tools.run_tool_call(fc)
                                 results.append(_t.FunctionResponse(name=fc.name, id=fc.id, response=r))
                             await session.send_tool_response(function_responses=results)
+                            if end_call_ev is not None and any(fc.name == "end_call" for fc in fns):
+                                # The model may still say its goodbye in reply to the tool
+                                # result; the hangup waits for that turn's turn_complete.
+                                log.info("end_call: model hung up; waiting for its turn to finish")
+                                end_call_pending = True
             except asyncio.CancelledError:
                 return
             except Exception as e:
@@ -252,7 +290,20 @@ async def run_interaction(system_prompt, trigger_text, duration_s=INTERACTION_MA
                 return 2
 
             speaking = ab.SpeakingState()
-            recv_task = asyncio.create_task(receive_loop_with_tools(session, audio_q, stop_ev, speaking, activity))
+            end_call_ev = asyncio.Event()
+            recv_task = asyncio.create_task(
+                receive_loop_with_tools(session, audio_q, stop_ev, speaking, activity, end_call_ev)
+            )
+
+            async def _hangup_watch():
+                await end_call_ev.wait()  # turn_complete after the end_call tool call
+                waited = await wait_goodbye_played(
+                    audio_q, mic, speaking, float(_CFG.get("DOORMAN_END_CALL_TAIL_S", 2.5) or 0)
+                )
+                log.info("end_call: goodbye played (%.1fs), ending interaction", waited)
+                stop_ev.set()
+
+            hangup_task = asyncio.create_task(_hangup_watch())
             # MIC SOURCE selection. Default is the go2rtc RELAY, not the twoway
             # connection's received-audio track.
             #
@@ -333,6 +384,7 @@ async def run_interaction(system_prompt, trigger_text, duration_s=INTERACTION_MA
                 #      still being read so go2rtc processes the close
                 #   4. settle briefly so the camera releases the backchannel
                 #   5. then shut the signaling WS down
+                hangup_task.cancel()
                 recv_task.cancel()
                 mic_task.cancel()
                 try:

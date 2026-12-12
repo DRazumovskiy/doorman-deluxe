@@ -206,6 +206,9 @@ DEFAULTS = {
     "IDLE_TIMEOUT_S": 25.0,
     "INTERACTION_MAX_S": 120.0,
     "INTERACTION_COOLDOWN_S": 20.0,
+    # end_call tool: after the model hangs up, wait for its goodbye audio to drain,
+    # then this many extra seconds (the doorbell's own playback buffer) before closing.
+    "DOORMAN_END_CALL_TAIL_S": 2.5,
     # Door-zone gate (supplemental, not a trigger): an HA occupancy sensor that
     # must have been continuously 'on' for DOORMAN_PERSON_HOLD_S seconds before
     # a Frigate person/face detection may trigger. Empty = gate disabled.
@@ -354,6 +357,7 @@ def load():
         "IDLE_TIMEOUT_S",
         "INTERACTION_MAX_S",
         "INTERACTION_COOLDOWN_S",
+        "DOORMAN_END_CALL_TAIL_S",
         "DOORMAN_ANIMAL_MAX_S",
         "DOORMAN_PERSON_HOLD_S",
     ):

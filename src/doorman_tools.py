@@ -5,6 +5,7 @@ snapshot_front_door()  -> grab a still of the front door camera, save to disk, r
 notify_owner(msg)       -> push a notification to the homeowner's devices (notify.all_devices).
 open_gate(reason)      -> open the garden gate (only the gate cover; limits enforced here).
 house_status()         -> Operative / Sleep / Alone / unknown (house-mode entity, e.g. input_select).
+end_call()             -> hang up (the caller ends the session once the goodbye has played).
 
 Each tool is exposed to Gemini Live as a FunctionDeclaration and dispatched by
 run_tool_call(name, args). All HTTP calls are async via aiohttp.
@@ -120,6 +121,18 @@ def tool_declarations():
                 ),
             )
         )
+    decls.append(
+        types.FunctionDeclaration(
+            name="end_call",
+            description=(
+                "Hang up: end the conversation at the gate and turn off the intercom. "
+                "Call it only AFTER you have said a short goodbye and the visitor has "
+                "nothing more to say (they said goodbye, are leaving, or the matter is "
+                "done). Do not speak after calling it."
+            ),
+            parameters=types.Schema(type=obj, properties={}, required=[]),
+        )
+    )
     if (_cfg().get("DOORMAN_HOUSE_STATE_ENTITY") or "").strip():
         decls.append(
             types.FunctionDeclaration(
@@ -450,6 +463,8 @@ async def run_tool_call(call, cfg=None):
     elif name == "house_status":
         ok, val = await house_status(cfg)
         return {"result": json.dumps({"ok": ok, "value": val})}
+    elif name == "end_call":
+        return {"result": json.dumps({"ok": True, "value": "hanging up after your goodbye finishes playing"})}
     elif name == "open_gate":
         ok, val = await open_gate(str(args.get("reason", "")), cfg)
         return {"result": json.dumps({"ok": ok, "value": val})}
