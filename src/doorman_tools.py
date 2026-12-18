@@ -126,9 +126,10 @@ def tool_declarations():
             name="end_call",
             description=(
                 "Hang up: end the conversation at the gate and turn off the intercom. "
-                "Call it only AFTER you have said a short goodbye and the visitor has "
-                "nothing more to say (they said goodbye, are leaving, or the matter is "
-                "done). Do not speak after calling it."
+                "Only in two cases: right after politely refusing a canvasser/seller, or "
+                "after the visitor has said goodbye to you and you have said goodbye back. "
+                "Otherwise stay on the line (it hangs up by itself after silence). "
+                "Do not speak after calling it."
             ),
             parameters=types.Schema(type=obj, properties={}, required=[]),
             # NON_BLOCKING + a SILENT response (see doorman.receive_loop_with_tools):
