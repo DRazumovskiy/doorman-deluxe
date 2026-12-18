@@ -94,7 +94,27 @@ async def wait_goodbye_played(audio_q, track, speaking, tail_s, quiet_s=0.6, cap
     return loop.time() - t0
 
 
-async def receive_loop_with_tools(session, audio_out_q, stop_ev, speaking, activity=None, end_call_ev=None):
+def flush_ai_audio(audio_q, track=None):
+    """Barge-in: drop AI audio not yet sent to the doorbell (the queue from Gemini and
+    the WebRTC track's resample/output buffers). Audio already sent keeps playing
+    from the doorbell's own buffer (~1.5-2 s). Returns the dropped bytes count."""
+    n = 0
+    while not audio_q.empty():
+        try:
+            n += len(audio_q.get_nowait() or b"")
+        except Exception:
+            break
+    for name in ("_in_buf", "_out_buf"):
+        buf = getattr(track, name, None)
+        if buf:
+            n += len(buf)
+            buf.clear()
+    return n
+
+
+async def receive_loop_with_tools(
+    session, audio_out_q, stop_ev, speaking, activity=None, end_call_ev=None, track=None
+):
     """Like audio_bridge.gemini_receive_loop but ALSO handles tool_call responses:
     when the model requests snapshot_front_door / notify_owner, execute and reply.
     If `activity` (ActivityClock) is given, it is marked on visitor/AI/tool activity
@@ -133,6 +153,11 @@ async def receive_loop_with_tools(session, audio_out_q, stop_ev, speaking, activ
                                     await speaking.mark_active()
                                     if activity:
                                         await activity.mark()
+                        if getattr(sc, "interrupted", False):
+                            # visitor spoke over the AI (barge-in, needs DOORMAN_ECHO_GATE=false)
+                            dropped = flush_ai_audio(audio_out_q, track)
+                            log.info("interrupted by visitor; dropped %d bytes of queued AI audio", dropped)
+                            await speaking.mark_idle()
                         if getattr(sc, "turn_complete", False):
                             log.info("turn complete")
                             await speaking.mark_idle()
@@ -294,10 +319,11 @@ async def run_interaction(system_prompt, trigger_text, duration_s=INTERACTION_MA
                 log.error("talkback connect failed after 3 attempts; skipping interaction")
                 return 2
 
-            speaking = ab.SpeakingState()
+            speaking = ab.SpeakingState(gate=bool(_CFG.get("DOORMAN_ECHO_GATE", True)))
+            log.info("echo gate: %s", "on (half duplex)" if speaking.gate else "off (barge-in)")
             end_call_ev = asyncio.Event()
             recv_task = asyncio.create_task(
-                receive_loop_with_tools(session, audio_q, stop_ev, speaking, activity, end_call_ev)
+                receive_loop_with_tools(session, audio_q, stop_ev, speaking, activity, end_call_ev, mic)
             )
 
             async def _hangup_watch():

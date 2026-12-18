@@ -94,8 +94,11 @@ class SpeakingState:
     to Gemini can be muted (half-duplex) -> prevents the doorbell mic re-feeding
     the AI's own voice from the speaker (echo -> choppy/fragmented output)."""
 
-    def __init__(self, tail_s=1.0):
+    def __init__(self, tail_s=1.0, gate=True):
         self.tail_s = tail_s
+        # gate=False: full duplex - muted() is always False (the doorbell cancels
+        # its own echo); _active is still tracked for the end_call drain wait.
+        self.gate = gate
         self._active = False
         self._last_active = 0.0  # monotonic time of last AI audio chunk
         self.lock = asyncio.Lock()
@@ -122,6 +125,8 @@ class SpeakingState:
         """True if mic should be muted (AI speaking now or within tail window)."""
         import time
 
+        if not self.gate:
+            return False
         async with self.lock:
             if self._active:
                 return True

@@ -209,6 +209,11 @@ DEFAULTS = {
     # end_call tool: after the model hangs up, wait for its goodbye audio to drain,
     # then this many extra seconds (the doorbell's own playback buffer) before closing.
     "DOORMAN_END_CALL_TAIL_S": 2.5,
+    # Half-duplex echo gate: mute the mic feed to Gemini while the AI speaks (+1 s).
+    # true = upstream behaviour (needed when the mic hears the speaker). false =
+    # full duplex, the visitor can interrupt (barge-in); only for doorbells with
+    # their own echo cancellation (the Reolink at Casa Verde, measured 2026-12-18).
+    "DOORMAN_ECHO_GATE": "true",
     # Door-zone gate (supplemental, not a trigger): an HA occupancy sensor that
     # must have been continuously 'on' for DOORMAN_PERSON_HOLD_S seconds before
     # a Frigate person/face detection may trigger. Empty = gate disabled.
@@ -399,6 +404,12 @@ def load():
     merged["DOORMAN_LLM_THINK"] = str(merged["DOORMAN_LLM_THINK"]).strip().lower() in ("true", "1", "yes", "on")
     # Local-mic limiter: bool (caps close-voice peaks instead of hard-clipping)
     merged["DOORMAN_LOCAL_MIC_LIMITER"] = str(merged.get("DOORMAN_LOCAL_MIC_LIMITER", "true")).strip().lower() in (
+        "true",
+        "1",
+        "yes",
+        "on",
+    )
+    merged["DOORMAN_ECHO_GATE"] = str(merged.get("DOORMAN_ECHO_GATE", "true")).strip().lower() in (
         "true",
         "1",
         "yes",
