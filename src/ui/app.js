@@ -58,23 +58,25 @@ function whoLabel(sum) {
 // Household timezone. Every timestamp in the UI is rendered in this zone, so
 // history reads the same regardless of which device/LAN it's opened from.
 // Keep in sync with TZ in docker-compose.yml / the Dockerfile.
-const HOUSE_TZ = 'America/Los_Angeles';
+const HOUSE_TZ = 'Europe/Rome';
+// Display locale: English UI text, European date order and 24-hour clock.
+const HOUSE_LOCALE = 'en-GB';
 
 function _laDate(iso) {
   const d = new Date(iso);
   return isNaN(d.getTime()) ? null : d;
 }
 function _laTodayKey() {
-  return new Intl.DateTimeFormat('en-US', { timeZone: HOUSE_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  return new Intl.DateTimeFormat(HOUSE_LOCALE, { timeZone: HOUSE_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
 function _laDayKey(d) {
-  return new Intl.DateTimeFormat('en-US', { timeZone: HOUSE_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  return new Intl.DateTimeFormat(HOUSE_LOCALE, { timeZone: HOUSE_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 }
 function _laTime(d) {
-  return new Intl.DateTimeFormat('en-US', { timeZone: HOUSE_TZ, hour: 'numeric', minute: '2-digit', hour12: true }).format(d);
+  return new Intl.DateTimeFormat(HOUSE_LOCALE, { timeZone: HOUSE_TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
 }
 function _laDayShort(d) {
-  return new Intl.DateTimeFormat('en-US', { timeZone: HOUSE_TZ, month: 'short', day: 'numeric' }).format(d);
+  return new Intl.DateTimeFormat(HOUSE_LOCALE, { timeZone: HOUSE_TZ, month: 'short', day: 'numeric' }).format(d);
 }
 
 // Absolute timestamp in the household zone. opts.alwaysDate forces the date
@@ -95,13 +97,13 @@ function fmtTime(iso) {
 }
 
 // Full absolute timestamp in the household zone (history/session detail):
-// "Wed, Sep 30, 2026, 9:49 PM".
+// "Wed 30 Sept 2026, 21:49".
 function fmtFull(iso) {
   const d = _laDate(iso);
   if (!d) return '—';
-  const s = new Intl.DateTimeFormat('en-US', {
+  const s = new Intl.DateTimeFormat(HOUSE_LOCALE, {
     timeZone: HOUSE_TZ, weekday: 'short', month: 'short', day: 'numeric',
-    year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true,
+    year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
   }).format(d);
   return s;
 }

@@ -284,6 +284,19 @@ async def capture_session_snapshot(cfg, session_id):
         return None
 
 
+def _fmt_local(iso, tz):
+    """ISO timestamp -> 'YYYY-MM-DD HH:MM:SS' in tz (raw value if unparsable)."""
+    from datetime import datetime
+
+    if not iso:
+        return "?"
+    try:
+        d = datetime.fromisoformat(iso)
+        return (d.astimezone(tz) if tz else d).strftime("%Y-%m-%d %H:%M:%S")
+    except Exception:
+        return str(iso)
+
+
 def export_transcript_text(session):
     """Human-readable transcript for one session dict (as stored in the JSONL).
     One line per message: "<HH:MM> <Role> · <kind>  <text>" under a header.
@@ -292,8 +305,11 @@ def export_transcript_text(session):
     from datetime import datetime
     import zoneinfo
 
+    import os
+
     try:
-        tz = zoneinfo.ZoneInfo("America/Los_Angeles")
+        # household timezone = the container's TZ (docker-compose sets Europe/Rome)
+        tz = zoneinfo.ZoneInfo(os.environ.get("TZ") or "Europe/Rome")
     except Exception:
         tz = None
     lines = [
@@ -303,7 +319,7 @@ def export_transcript_text(session):
             session.get("trigger") or "unknown",
             (" (" + session.get("recognized_name") + ")" if session.get("recognized_name") else ""),
         ),
-        "Started: %s" % (session.get("started_at") or "?"),
+        "Started: %s" % _fmt_local(session.get("started_at"), tz),
         "",
         "- - - - - - - - - -",
     ]

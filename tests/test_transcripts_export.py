@@ -53,3 +53,18 @@ async def test_load_history_reports_has_clip(tmp_path, monkeypatch):
     assert by_id[sid1]["has_clip"] is True
     assert by_id[sid2]["has_clip"] is False
     assert calls == ["ev-1"]  # sessions without an event id are not probed
+
+
+def test_export_uses_household_timezone(monkeypatch):
+    import transcripts as tr
+
+    monkeypatch.setenv("TZ", "Europe/Rome")
+    rec = {
+        "session_id": "x",
+        "trigger": "doorbell",
+        "started_at": "2026-12-18T12:12:10.750331+00:00",
+        "messages": [{"ts": "2026-12-18T12:12:25.502150+00:00", "role": "visitor", "text": "Buongiorno"}],
+    }
+    text = tr.export_transcript_text(rec)
+    assert "Started: 2026-12-18 13:12:10" in text
+    assert "13:12" in text and "Buongiorno" in text
