@@ -154,7 +154,12 @@ async def receive_loop_with_tools(session, audio_out_q, stop_ev, speaking, activ
                             results = []
                             for fc in fns:
                                 r = await doorman_tools.run_tool_call(fc)
-                                results.append(_t.FunctionResponse(name=fc.name, id=fc.id, response=r))
+                                kw = {}
+                                if fc.name == "end_call":
+                                    # absorb the result without a reply turn (else the
+                                    # model says its goodbye a second time)
+                                    kw["scheduling"] = _t.FunctionResponseScheduling.SILENT
+                                results.append(_t.FunctionResponse(name=fc.name, id=fc.id, response=r, **kw))
                             await session.send_tool_response(function_responses=results)
                             if end_call_ev is not None and any(fc.name == "end_call" for fc in fns):
                                 # The model may still say its goodbye in reply to the tool

@@ -131,6 +131,10 @@ def tool_declarations():
                 "done). Do not speak after calling it."
             ),
             parameters=types.Schema(type=obj, properties={}, required=[]),
+            # NON_BLOCKING + a SILENT response (see doorman.receive_loop_with_tools):
+            # with the default the model answers the tool result with a new turn and
+            # repeats its goodbye (sessions 2026-12-13, 2026-12-18; reproduced 3/3).
+            behavior=types.Behavior.NON_BLOCKING,
         )
     )
     if (_cfg().get("DOORMAN_HOUSE_STATE_ENTITY") or "").strip():

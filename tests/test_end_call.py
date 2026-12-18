@@ -12,9 +12,11 @@ import doorman  # noqa: E402
 import doorman_tools  # noqa: E402
 
 
-def test_end_call_declared():
-    names = [d.name for d in doorman_tools.tool_declarations()]
-    assert "end_call" in names
+def test_end_call_declared_non_blocking():
+    from google.genai import types
+
+    d = {x.name: x for x in doorman_tools.tool_declarations()}["end_call"]
+    assert d.behavior == types.Behavior.NON_BLOCKING
 
 
 def test_end_call_dispatch():
@@ -85,6 +87,7 @@ def test_end_call_ev_set_on_turn_complete_after_tool():
     class Sess:
         async def send_tool_response(self, function_responses):
             state["sent"] = True
+            state["scheduling"] = function_responses[0].scheduling
             state["ev_at_send"] = ev.is_set()
 
         async def _gen(self):
@@ -112,3 +115,6 @@ def test_end_call_ev_set_on_turn_complete_after_tool():
     assert asyncio.run(run()) is True
     assert state["sent"] is True
     assert state["ev_at_send"] is False
+    from google.genai import types
+
+    assert state["scheduling"] == types.FunctionResponseScheduling.SILENT
