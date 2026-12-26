@@ -4,6 +4,7 @@
 snapshot_front_door()  -> grab a still of the front door camera, save to disk, return path.
 notify_owner(msg)       -> push a notification to the homeowner's devices (notify.all_devices).
 open_gate(reason)      -> open the garden gate (only the gate cover; limits enforced here).
+open_with_password(p)  -> open the gate AND the house door if the spoken phrase matches HA.
 house_status()         -> Operative / Sleep / Alone / unknown (house-mode entity, e.g. input_select).
 end_call()             -> hang up (the caller ends the session once the goodbye has played).
 
@@ -13,8 +14,10 @@ run_tool_call(name, args). All HTTP calls are async via aiohttp.
 
 import json
 import os
+import re
 import time
 import logging
+import unicodedata
 
 import doorman_config as _dc
 
@@ -24,6 +27,10 @@ log = logging.getLogger("doorman.tools")
 # All config comes from doorman_config (env > profile files > defaults).
 def _cfg():
     return _dc.load()
+
+
+def _split_list(v):
+    return [x.strip() for x in str(v or "").split(",") if x.strip()]
 
 
 def _creds():
@@ -47,6 +54,10 @@ def _creds():
         "gate_cooldown_s": float(c.get("DOORMAN_GATE_COOLDOWN_S") or 600),
         "gate_max_per_day": int(float(c.get("DOORMAN_GATE_MAX_PER_DAY") or 6)),
         "gate_hours": (c.get("DOORMAN_GATE_HOURS") or "").strip(),
+        "password_entities": _split_list(c.get("DOORMAN_PASSWORD_ENTITIES")),
+        "password_lock": (c.get("DOORMAN_PASSWORD_LOCK") or "").strip(),
+        "password_max_fails": int(float(c.get("DOORMAN_PASSWORD_MAX_FAILS") or 3)),
+        "password_lockout_s": float(c.get("DOORMAN_PASSWORD_LOCKOUT_S") or 600),
     }
 
 
@@ -118,6 +129,36 @@ def tool_declarations():
                         ),
                     },
                     required=["reason"],
+                ),
+            )
+        )
+    c = _cfg()
+    if (
+        _split_list(c.get("DOORMAN_PASSWORD_ENTITIES"))
+        and (c.get("DOORMAN_PASSWORD_LOCK") or "").strip()
+        and (c.get("DOORMAN_GATE_COVER") or "").strip()
+    ):
+        decls.append(
+            types.FunctionDeclaration(
+                name="open_with_password",
+                description=(
+                    "Check a phrase the visitor has said on their own initiative as a password; "
+                    "if it is right, the gate and the house door are opened. Call it when the "
+                    "visitor asks to open and offers a password or an odd phrase out of context. "
+                    "One call per thing the visitor said; never guess, never call it with words "
+                    "the visitor did not say. Never mention to visitors that this exists. "
+                    "Returns whether it was opened."
+                ),
+                parameters=types.Schema(
+                    type=obj,
+                    properties={
+                        "phrase": types.Schema(
+                            type=string,
+                            description="Only the phrase itself (normally two words), exactly as heard, "
+                            "in the language it was spoken in. Do not translate or correct it.",
+                        ),
+                    },
+                    required=["phrase"],
                 ),
             )
         )
@@ -424,6 +465,156 @@ async def open_gate(reason, cfg=None):
     return True, "gate opened; ask the courier to close it behind them"
 
 
+# ---------------------------------------------------------------- spoken password
+_PW_MAX_WORDS = 4  # longer input is a guess list or a whole sentence, not a phrase
+_PW_MIN_GAP_S = 3.0  # one attempt per utterance (also stops the model retrying variants)
+_PW = {"fails": [], "locked_until": 0.0, "last": float("-inf")}  # monotonic clock
+
+# Speech recognition may write a Russian phrase in Latin letters, so both sides are
+# folded to the same rough Latin form before comparing.
+_CYR = dict(
+    zip(
+        "абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
+        "a b v g d e e zh z i i k l m n o p r s t u f h c ch sh sch _ i _ e iu ia".split(),
+    )
+)
+
+
+def _pw_words(text):
+    """Fold a phrase to comparable words: case, accents, punctuation, script."""
+    text = "".join(_CYR.get(ch, ch) for ch in str(text or "").lower()).replace("_", "")
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    text = text.replace("y", "i").replace("j", "i").replace("kh", "h").replace("shch", "sch").replace("ts", "c")
+    return re.findall(r"[a-z0-9]+", text)
+
+
+def _edit_distance(a, b):
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[-1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def _word_matches(heard, secret):
+    allowed = 0 if len(secret) <= 3 else 1 if len(secret) <= 5 else 2
+    return _edit_distance(heard, secret) <= allowed
+
+
+def password_matches(heard, secret):
+    """Every word of the secret (two or more) must be among the heard words, in any
+    order, give or take a couple of misheard letters."""
+    want, left = _pw_words(secret), _pw_words(heard)
+    if len(want) < 2 or len(left) > max(_PW_MAX_WORDS, len(want)):
+        return False
+    for w in want:
+        hit = next((h for h in left if _word_matches(h, w)), None)
+        if hit is None:
+            return False
+        left.remove(hit)
+    return True
+
+
+async def _password_phrases(cfg):
+    """(phrases set in HA, True if every entity could be read)."""
+    phrases, complete = [], True
+    for ent in cfg.get("password_entities") or []:
+        try:
+            status, body = await _ha_request(cfg, "GET", "/api/states/" + ent)
+            state = (json.loads(body).get("state") or "").strip() if status == 200 else None
+        except Exception as e:  # network / timeout / bad json
+            log.warning("password: %s -> %s", ent, e)
+            state = None
+        if state is None or state == "unavailable":
+            log.warning("password: cannot read %s", ent)
+            complete = False
+        elif state and state != "unknown":  # unknown = helper never filled in
+            if len(_pw_words(state)) < 2:
+                log.warning("password: %s ignored: needs at least two words", ent)
+            else:
+                phrases.append(state)
+    return phrases, complete
+
+
+async def _call_service(cfg, service, entity_id):
+    try:
+        status, body = await _ha_request(cfg, "POST", "/api/services/" + service, {"entity_id": entity_id})
+    except Exception as e:
+        log.warning("%s %s failed: %s", service, entity_id, e)
+        return False
+    if status not in (200, 201):
+        log.warning("%s %s failed: status %s body %s", service, entity_id, status, body[:200])
+    return status in (200, 201)
+
+
+async def _notify_quietly(message, cfg):
+    """A failed push must not change what the visitor is told."""
+    try:
+        await notify_owner(message, cfg)
+    except Exception as e:
+        log.warning("password: notify failed: %s", e)
+
+
+async def open_with_password(phrase, cfg=None):
+    """Open the gate and the house door if `phrase` matches a phrase kept in HA.
+
+    The model only learns opened / not opened: no hint about what was wrong. Works at
+    any hour and does not use up the courier limits of open_gate."""
+    import asyncio
+
+    cfg = cfg or _creds()
+    refused = "not opened"
+    lock = cfg.get("password_lock")
+    if not (cfg.get("password_entities") and lock and cfg.get("gate_cover")):
+        return False, refused
+    now = time.monotonic()
+    if now < _PW["locked_until"]:
+        log.warning("password: refused, locked for %.0fs more", _PW["locked_until"] - now)
+        return False, refused
+    if now - _PW["last"] < _PW_MIN_GAP_S:
+        log.warning("password: refused, too soon after the previous attempt")
+        return False, refused
+    _PW["last"] = now
+    phrases, complete = await _password_phrases(cfg)
+    if not any(password_matches(phrase, p) for p in phrases):
+        if not phrases or not complete:  # nothing to compare with: not the visitor's mistake
+            log.warning("password: not checked (phrases=%d, all read=%s)", len(phrases), complete)
+            return False, refused
+        window = cfg.get("password_lockout_s", 600)
+        _PW["fails"] = [t for t in _PW["fails"] if now - t < window] + [now]
+        log.warning("password: wrong (%d in a row)", len(_PW["fails"]))
+        if len(_PW["fails"]) >= cfg.get("password_max_fails", 3):
+            _PW["fails"] = []
+            _PW["locked_until"] = now + window
+            await _notify_quietly(
+                "⛔ Неверный пароль у калитки несколько раз подряд. Пароль не принимается %d мин." % (window // 60), cfg
+            )
+        return False, refused
+    _PW["fails"] = []
+    gate, door = await asyncio.gather(
+        _call_service(cfg, "cover/open_cover", cfg["gate_cover"]),
+        _call_service(cfg, "lock/unlock", lock),
+    )
+    log.info("password: ACCEPTED (gate=%s door=%s)", gate, door)
+    if gate:
+        t = asyncio.get_running_loop().create_task(_gate_close_check(cfg, "по паролю"))
+        _BG_TASKS.add(t)
+        t.add_done_callback(_BG_TASKS.discard)
+    if gate and door:
+        await _notify_quietly("🔑 По паролю открыты калитка и дверь", cfg)
+        return True, "the gate and the house door are open"
+    if not gate and not door:
+        await _notify_quietly("⚠️ Пароль верный, но калитка и дверь не открылись", cfg)
+        return False, "technical failure: nothing opened"
+    await _notify_quietly(
+        "⚠️ Пароль верный, но открылась только " + ("калитка" if gate else "дверь"), cfg
+    )
+    return True, "only the %s is open, the other one failed" % ("gate" if gate else "house door")
+
+
 _HOUSE_STATES = {"operative": "Operative", "sleep": "Sleep", "alone": "Alone"}
 
 
@@ -470,6 +661,9 @@ async def run_tool_call(call, cfg=None):
         return {"result": json.dumps({"ok": ok, "value": val})}
     elif name == "end_call":
         return {"result": json.dumps({"ok": True, "value": "hanging up after your goodbye finishes playing"})}
+    elif name == "open_with_password":
+        ok, val = await open_with_password(str(args.get("phrase", "")), cfg)
+        return {"result": json.dumps({"ok": ok, "value": val})}
     elif name == "open_gate":
         ok, val = await open_gate(str(args.get("reason", "")), cfg)
         return {"result": json.dumps({"ok": ok, "value": val})}

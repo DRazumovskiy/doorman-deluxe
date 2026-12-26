@@ -65,6 +65,15 @@ DEFAULTS = {
     "DOORMAN_GATE_MAX_PER_DAY": 6,
     # Local hours when opening is allowed, "HH-HH" (end exclusive). Empty = always.
     "DOORMAN_GATE_HOURS": "07-21",
+    # Spoken password (open_with_password tool): comma-separated HA input_text entities,
+    # each holding one phrase of at least two words (empty = that phrase is off), and the
+    # house lock opened together with the gate. Either one empty = tool not offered.
+    # Compared here, in code: the model never learns the phrases.
+    "DOORMAN_PASSWORD_ENTITIES": "",
+    "DOORMAN_PASSWORD_LOCK": "",
+    # After this many wrong phrases every attempt (even a right one) is refused for LOCKOUT_S.
+    "DOORMAN_PASSWORD_MAX_FAILS": 3,
+    "DOORMAN_PASSWORD_LOCKOUT_S": 600,
     # Gemini Live model
     "DOORMAN_GEMINI_MODEL": "gemini-3.1-flash-live-preview",
     "DOORMAN_CLIP_FALLBACK_WINDOW_S": 300,
