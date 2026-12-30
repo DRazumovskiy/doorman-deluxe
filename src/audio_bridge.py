@@ -30,6 +30,7 @@ import argparse
 import asyncio
 import json
 import logging
+import random
 import sys
 import hashlib
 from fractions import Fraction
@@ -54,16 +55,24 @@ def load_config():
 
 # ---------------------------------------------------------------- Gemini Live session
 def voice_speech_config(cfg):
-    """Return a `speech_config` dict (or {}) for the configured prebuilt voice.
+    """Return a `speech_config` dict (or {}) for the configured voice and language.
 
-    Reads DOORMAN_VOICE from config; empty/unset => {} so Gemini keeps its default
-    voice (preserves pre-voice behavior). Shape matches google-genai Live schema:
-    speech_config.voice_config.prebuilt_voice_config.voice_name.
+    DOORMAN_VOICE: one prebuilt voice, or several separated by commas - then one is
+    picked at random on every call, i.e. once per visit. DOORMAN_VOICE_LANGUAGE: BCP-47
+    code of the main language; without it Gemini conditions the voice on en-US, which
+    adds an accent when the conversation is in another language. Both empty => {} so
+    Gemini keeps its defaults.
     """
-    name = (cfg.get("DOORMAN_VOICE") or "").strip()
-    if not name:
-        return {}
-    return {"speech_config": {"voice_config": {"prebuilt_voice_config": {"voice_name": name}}}}
+    names = [v.strip() for v in (cfg.get("DOORMAN_VOICE") or "").split(",") if v.strip()]
+    lang = (cfg.get("DOORMAN_VOICE_LANGUAGE") or "").strip()
+    speech = {}
+    if names:
+        name = random.choice(names)
+        speech["voice_config"] = {"prebuilt_voice_config": {"voice_name": name}}
+        log.info("voice: %s, language: %s", name, lang or "default")
+    if lang:
+        speech["language_code"] = lang
+    return {"speech_config": speech} if speech else {}
 
 
 def gemini_connect_cm(system_prompt: str):

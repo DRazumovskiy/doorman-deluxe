@@ -90,7 +90,18 @@ FIELDS = [
         False,
         None,
         "",
-        "Optional prebuilt voice name (empty=default)",
+        "Prebuilt voice name; several, comma-separated = random per visit (empty=default)",
+    ),
+    (
+        "DOORMAN_VOICE_LANGUAGE",
+        "Voice language",
+        "Gemini Live",
+        "text",
+        False,
+        False,
+        None,
+        "",
+        "Main spoken language, BCP-47 (e.g. it-IT); empty = English accent",
     ),
     # --- Voice engine ---
     (

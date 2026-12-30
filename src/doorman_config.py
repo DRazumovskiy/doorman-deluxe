@@ -105,7 +105,8 @@ DEFAULTS = {
     "DOORMAN_MIC_SOURCE": "relay",
     # Gemini Live
     "GEMINI_API_KEY": "",
-    "DOORMAN_VOICE": "",  # optional prebuilt voice name
+    "DOORMAN_VOICE": "",  # prebuilt voice name; several, comma-separated = random per visit
+    "DOORMAN_VOICE_LANGUAGE": "",  # main spoken language, BCP-47 (it-IT); empty = en-US accent
     # Voice engine selection: 'gemini' (current cloud Live pipeline, DEFAULT,
     # untouched) or 'local' (Parakeet v3 STT + LLM brain + Chatterbox TTS, all on-LAN).
     "DOORMAN_VOICE_ENGINE": "gemini",
@@ -309,6 +310,7 @@ def load():
         "CAM_MIC_RTSP": "CAM_MIC_RTSP",
         "GEMINI_API_KEY": "GEMINI_API_KEY",
         "DOORMAN_VOICE": "DOORMAN_VOICE",
+        "DOORMAN_VOICE_LANGUAGE": "DOORMAN_VOICE_LANGUAGE",
         "DOORMAN_PERSONALIZED_GREETING": "DOORMAN_PERSONALIZED_GREETING",
         "DOORMAN_ANIMAL_REACTIONS": "DOORMAN_ANIMAL_REACTIONS",
         "DOORMAN_ANIMAL_BEHAVIOR": "DOORMAN_ANIMAL_BEHAVIOR",

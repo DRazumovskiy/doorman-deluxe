@@ -185,7 +185,8 @@ Key options (see `.env.example` for the full list):
 - `DOORMAN_PERSON_HOLD_S` - seconds the door-zone gate sensor must stay `on` before a person/face trigger fires (default `5`). Animals and doorbell presses are unaffected.
 - `DOORMAN_IGNORED_FACES` - comma-separated face names to fully ignore (no greeting, no session). Case-insensitive; only applies to the personalized path (`DOORMAN_PERSONALIZED_GREETING=true`) where the recognized name is known. Empty = ignore nobody.
 - `DOORMAN_HASS_TOKEN` - HA long-lived access token (notify, camera.snapshot, doorbell trigger, door-zone gate).
-- `DOORMAN_VOICE` - optional Gemini prebuilt voice; empty uses the default.
+- `DOORMAN_VOICE` - optional Gemini prebuilt voice; empty uses the default. Several, comma-separated: one is picked at random for each visit.
+- `DOORMAN_VOICE_LANGUAGE` - main spoken language as a BCP-47 code (`it-IT`). Empty: Gemini conditions the voice on `en-US`, which gives other languages a foreign accent.
 - `DOORMAN_SNAPSHOT_RETENTION` - keep at most this many recent local snapshots (0 = keep all / no pruning).
 - `DOORMAN_VOICE_ENGINE` - `gemini` (default) or `local`. See the "Local voice engine" section for the local-only keys.
 
