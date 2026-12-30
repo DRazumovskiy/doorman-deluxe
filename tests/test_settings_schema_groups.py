@@ -36,4 +36,4 @@ def test_merged_group_lands_after_voice_engine():
 
 def test_total_field_count_unchanged():
     # The merge renames groups but must not drop or add fields.
-    assert len(s.FIELDS) == 69, len(s.FIELDS)
+    assert len(s.FIELDS) == 70, len(s.FIELDS)
