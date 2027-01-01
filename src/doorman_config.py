@@ -107,8 +107,16 @@ DEFAULTS = {
     "GEMINI_API_KEY": "",
     "DOORMAN_VOICE": "",  # prebuilt voice name; several, comma-separated = random per visit
     "DOORMAN_VOICE_LANGUAGE": "",  # main spoken language, BCP-47 (it-IT); empty = en-US accent
-    # Voice engine selection: 'gemini' (current cloud Live pipeline, DEFAULT,
-    # untouched) or 'local' (Parakeet v3 STT + LLM brain + Chatterbox TTS, all on-LAN).
+    # OpenAI Realtime (only used when DOORMAN_VOICE_ENGINE=openai)
+    "OPENAI_API_KEY": "",
+    "DOORMAN_OPENAI_MODEL": "gpt-realtime-2.1",
+    "DOORMAN_OPENAI_VOICE": "marin",  # several, comma-separated = random per visit
+    "DOORMAN_OPENAI_TRANSCRIBE_MODEL": "gpt-transcribe",  # visitor's words for the history
+    # semantic VAD: how long it waits to see whether the visitor has finished. 'high' answers in
+    # 1-2.5 s; 'auto' sometimes waited 4-5 s after a plain "No, nessuna firma".
+    "DOORMAN_OPENAI_EAGERNESS": "high",
+    # Voice engine selection: 'gemini' (cloud Live pipeline, DEFAULT), 'openai'
+    # (OpenAI Realtime, same pipeline) or 'local' (Parakeet v3 STT + LLM brain + Chatterbox TTS, all on-LAN).
     "DOORMAN_VOICE_ENGINE": "gemini",
     # Local engine endpoints/params (only used when DOORMAN_VOICE_ENGINE=local).
     # Brain default: SGLang qwen3.8-27b on the LLM host. Fallback: Ollama on
@@ -309,6 +317,7 @@ def load():
         "FRONT_CAMERA": "FRONT_CAMERA",
         "CAM_MIC_RTSP": "CAM_MIC_RTSP",
         "GEMINI_API_KEY": "GEMINI_API_KEY",
+        "OPENAI_API_KEY": "OPENAI_API_KEY",
         "DOORMAN_VOICE": "DOORMAN_VOICE",
         "DOORMAN_VOICE_LANGUAGE": "DOORMAN_VOICE_LANGUAGE",
         "DOORMAN_PERSONALIZED_GREETING": "DOORMAN_PERSONALIZED_GREETING",

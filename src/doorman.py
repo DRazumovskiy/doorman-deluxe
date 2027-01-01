@@ -140,7 +140,7 @@ async def receive_loop_with_tools(
                             await activity.mark()
                         ot = getattr(sc, "output_transcription", None)
                         if ot and ot.text:
-                            log.info("[gemini said] %s", ot.text)
+                            log.info("[doorman said] %s", ot.text)
                             _tr.msg("doorman", ot.text)
                             if activity:
                                 await activity.mark()
@@ -194,7 +194,7 @@ async def receive_loop_with_tools(
             except asyncio.CancelledError:
                 return
             except Exception as e:
-                log.warning("gemini receive stream ended: %s", e)
+                log.warning("voice receive stream ended: %s", e)
                 stop_ev.set()
                 return
             await asyncio.sleep(0.2)
@@ -229,6 +229,27 @@ class ActivityClock:
             return time.monotonic() - self._last
 
 
+def voice_session_cm(engine, cfg, system_prompt):
+    """Async context manager of a cloud voice session with the door persona and tools.
+    Both providers' sessions have the same surface (see openai_realtime)."""
+    tools = doorman_tools.tool_declarations()
+    if engine == "openai":
+        import openai_realtime
+
+        return openai_realtime.connect(cfg, system_prompt, tools)
+    from google import genai
+
+    live_cfg = {
+        "response_modalities": ["AUDIO"],
+        "system_instruction": {"parts": [{"text": system_prompt}]},
+        "tools": [{"function_declarations": tools}],
+    }
+    live_cfg.update(ab.voice_speech_config(cfg))
+    client = genai.Client(api_key=cfg["GEMINI_API_KEY"])
+    model = cfg.get("DOORMAN_GEMINI_MODEL") or "gemini-3.1-flash-live-preview"
+    return client.aio.live.connect(model=model, config=live_cfg)
+
+
 async def run_interaction(system_prompt, trigger_text, duration_s=INTERACTION_MAX_S, idle_timeout_s=None, meta=None):
     """Run one full door voice interaction (same proven pipeline as audio_bridge.run_once,
     but with persona + tools). Returns exit code.
@@ -237,7 +258,9 @@ async def run_interaction(system_prompt, trigger_text, duration_s=INTERACTION_MA
     speech / AI speech / tool activity (defaults to INTERACTION_MAX_S, i.e. no early cut).
     """
     meta = meta or {}
-    _engine = "local" if str(_CFG.get("DOORMAN_VOICE_ENGINE", "gemini")).strip().lower() == "local" else "gemini"
+    _engine = str(_CFG.get("DOORMAN_VOICE_ENGINE", "gemini")).strip().lower()
+    if _engine not in ("local", "openai"):
+        _engine = "gemini"
     _label = meta.get("label") or "person"
     _trg = "doorbell" if meta.get("doorbell_pressed") else ("animal" if _label in ANIMAL_LABELS else "person")
     _tr.begin_session(
@@ -254,7 +277,7 @@ async def run_interaction(system_prompt, trigger_text, duration_s=INTERACTION_MA
             await _tr.capture_session_snapshot(ab.load_config(), _sess_id)
         except Exception:
             pass
-    if str(_CFG.get("DOORMAN_VOICE_ENGINE", "gemini")).strip().lower() == "local":
+    if _engine == "local":
         log.info("voice engine: local")
         import voice_local as _vl
 
@@ -274,18 +297,7 @@ async def run_interaction(system_prompt, trigger_text, duration_s=INTERACTION_MA
         cfg = ab.load_config()
         audio_q = asyncio.Queue()
         stop_ev = asyncio.Event()
-        cfg_tools = {
-            "response_modalities": ["AUDIO"],
-            "system_instruction": {"parts": [{"text": system_prompt}]},
-            "tools": [{"function_declarations": doorman_tools.tool_declarations()}],
-        }
-        cfg_tools.update(ab.voice_speech_config(cfg))
-
-        from google import genai
-
-        client = genai.Client(api_key=cfg["GEMINI_API_KEY"])
-        model = cfg.get("DOORMAN_GEMINI_MODEL") or "gemini-3.1-flash-live-preview"
-        cm = client.aio.live.connect(model=model, config=cfg_tools)
+        cm = voice_session_cm(_engine, cfg, system_prompt)
 
         async with cm as session:
             # Talkback connect with retry. Opening the AD410's backchannel session

@@ -22,6 +22,10 @@
   не используется — Portainer не видит `/home/dar`). Секреты из него не печатать.
 - После правки `.env` нужен `docker restart doorkeeper`: redeploy стека без изменений compose/образа контейнер не пересоздаёт, а `sed -i` подменяет файл — в контейнере остаётся старый, пока его не перезапустить.
 - Модель — `DOORMAN_GEMINI_MODEL` (с 2026-12-11 `gemini-4-live`), голос — `DOORMAN_VOICE` (пусто = голос модели по умолчанию).
+- Голосовой движок — `DOORMAN_VOICE_ENGINE`: `gemini` | `openai` | `local`. `openai` (`src/openai_realtime.py`, с 2027-01-01) —
+  адаптер OpenAI Realtime с интерфейсом сессии Gemini: остальной код о провайдере не знает. Ключ `OPENAI_API_KEY`, голос
+  `DOORMAN_OPENAI_VOICE`. Проверено на записях с калитки: `noise_reduction` не включать (съедает слова), `eagerness=high`
+  (`auto` ждёт до 5 с), преамбулы модели запрещены в `ENGINE_NOTES`, на чужие разговоры — функция `wait_for_user`.
 - Промпт — `deploy/casa-verde/prompts.json` → копировать в `/mnt/nvme1/data/doorkeeper/data/prompts.json`
   (uid 1000). Промпт и код с новыми инструментами выкладывать одновременно.
 - **Выкладка (пересоздание контейнера, замена промпта) — только с «да» Мити**: агент управляет калиткой.

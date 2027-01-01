@@ -299,12 +299,12 @@ The model can notify the homeowner via HA `notify.all_devices`. If a doorbell fr
 
 ## Testing / troubleshooting
 
-- Door test: `docker compose logs -f doorman` then walk up or ring the bell; watch for `TRIGGER` and, per engine, the spoken-reply line: `[gemini said]` (Gemini) or `[visitor said]` / `[doorman said]` (local engine).
+- Door test: `docker compose logs -f doorman` then walk up or ring the bell; watch for `TRIGGER` and the spoken lines: `[visitor said]` / `[doorman said]`.
 - Unit tests: from the repo root, `.venv/bin/python -m pytest -q` (the 16 manual
   diagnostic scripts under `tests/` are excluded via `conftest.py` - they run
   ad-hoc against a live deployment; see CONTRIBUTING.md).
 - The UI/transcript/config-file tests are pytest-based: `.venv/bin/python -m pytest tests/test_ui_api.py tests/test_transcripts.py tests/test_env_file.py -q` (needs `pytest-aiohttp` for the API tests: `.venv/bin/pip install pytest-aiohttp`).
-- Animal test: publish a synthetic Frigate cat event to the MQTT broker and watch for `TRIGGER`, `animal notify`, and `[gemini said]` lines:
+- Animal test: publish a synthetic Frigate cat event to the MQTT broker and watch for `TRIGGER`, `animal notify`, and `[doorman said]` lines:
   `mosquitto_pub -h <mqtt> -p 1883 -u <user> -P <pass> -t frigate/events -m '{"type":"new","after":{"id":"cat-test-1","camera":"front_doorbell","label":"cat"}}'`
   (Swap `label` to `dog` for a dog. Send a few times to confirm a different greeting line comes out each time.)
 - go2rtc talkback notes and verified transport facts: `TRANSPORT.md`.
